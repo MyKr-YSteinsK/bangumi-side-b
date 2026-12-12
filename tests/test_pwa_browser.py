@@ -942,7 +942,7 @@ def test_service_worker_registration_failure_keeps_online_page_and_blocks_downlo
         "window.BsbPwa?.capabilityState() === 'registration-failed'"
     )
     assert page.get_by_role("heading", name="设置", exact=True, level=1).is_visible()
-    assert page.get_by_text("registration failed").is_visible()
+    assert page.get_by_text("注册失败", exact=True).is_visible()
     rejected = page.evaluate(
         "async () => {"
         "try { await window.BsbPwa.enqueue(['2026-07']); return false; }"
@@ -3710,7 +3710,7 @@ def test_settings_reports_storage_and_controls_quarter_downloads(
     assert page.evaluate("window.__persistCalls") == 0
     page.get_by_role("button", name="申请持久存储").click()
     page.wait_for_function("window.__persistCalls === 1")
-    assert page.get_by_text("Persistent storage: not granted").is_visible()
+    assert page.get_by_text("持久存储未获授权").is_visible()
     assert page.get_by_role("button", name="安装应用").count() == 0
     assert page.get_by_text("添加到主屏幕").is_visible()
 

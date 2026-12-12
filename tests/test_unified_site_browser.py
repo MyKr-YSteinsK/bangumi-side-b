@@ -1242,8 +1242,8 @@ def test_settings_changelog_is_static_accessible_and_narrow_safe(
         "datetime"
     ) == "2026-07-29"
     assert page.locator(".settings-section h2").all_text_contents() == [
-        "离线季度",
         "下载任务",
+        "离线季度",
         "批量下载",
         "存储与应用",
         "高级诊断",

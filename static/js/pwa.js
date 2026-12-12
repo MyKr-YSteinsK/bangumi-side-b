@@ -1857,14 +1857,18 @@
     const hasSupport = supported();
     const controlled = Boolean(navigator.serviceWorker?.controller);
     const canInstall = Boolean(installPrompt);
+    const service = {
+      unsupported: "当前不可用", registering: "正在注册", ready: "已就绪",
+      "upgrade-required": "需要刷新", "registration-failed": "注册失败",
+    }[capabilityState];
     const retryHtml = capabilityState === "registration-failed"
       ? `<p class="settings-note">${escapeHtml(registrationError || "Service Worker registration failed")}</p><button type="button" class="button button--ink" data-retry-service-worker>重试离线能力</button>`
       : "";
     container.innerHTML = `
       <dl class="settings-facts">
-        <div><dt>PWA</dt><dd>${hasSupport ? "supported" : "unavailable"}</dd></div>
-        <div><dt>Service Worker</dt><dd>${capabilityLabel()}${controlled ? " · controlling" : ""}</dd></div>
-        <div><dt>App update</dt><dd>${updateRegistration?.waiting ? "available" : "current"}</dd></div>
+        <div><dt>PWA</dt><dd>${hasSupport ? "浏览器支持" : "浏览器不支持"}</dd></div>
+        <div><dt>Service Worker</dt><dd>${service}${controlled ? " · 已接管页面" : ""}</dd></div>
+        <div><dt>应用更新</dt><dd>${updateRegistration?.waiting ? "有可用更新" : "暂无更新提示"}</dd></div>
       </dl>
       ${retryHtml}
       ${canInstall ? '<button type="button" class="button button--ink" data-install-app>安装应用</button>' : '<p class="settings-note">如浏览器支持，可从浏览器菜单选择“安装”或“添加到主屏幕”。</p>'}
@@ -1902,9 +1906,14 @@
     const estimateHtml = failed
       ? '<div class="settings-feedback"><span role="status">暂时无法估算存储空间。</span><button class="button" type="button" data-estimate-retry>重新估算</button></div>'
       : estimate
-      ? `<dl class="settings-facts"><div><dt>Usage</dt><dd>${formatBytes(estimate.usage)}</dd></div><div><dt>Quota</dt><dd>${formatBytes(estimate.quota)}</dd></div></dl>`
+      ? `<dl class="settings-facts"><div><dt>已用空间</dt><dd>${formatBytes(estimate.usage)}</dd></div><div><dt>浏览器配额</dt><dd>${formatBytes(estimate.quota)}</dd></div></dl>`
       : '<p class="settings-note">浏览器未提供存储估算</p>';
-    container.innerHTML = `${estimateHtml}<p class="settings-note">Persistent storage: <strong>${persistenceResult || persisted}</strong></p>${navigator.storage?.persist ? '<button type="button" class="button" data-request-persistence>申请持久存储</button>' : ""}`;
+    const persistenceLabel = {
+      granted: "持久存储已获授权",
+      "not granted": "持久存储未获授权",
+      unsupported: "无法确认持久存储状态",
+    }[persistenceResult || persisted];
+    container.innerHTML = `${estimateHtml}<p class="settings-note">${persistenceLabel}</p>${navigator.storage?.persist ? '<button type="button" class="button" data-request-persistence>申请持久存储</button>' : ""}`;
     container.querySelector("[data-estimate-retry]")?.addEventListener("click", () => renderSettings(["storage"]));
     container.querySelector("[data-request-persistence]")?.addEventListener("click", async () => {
       try {
@@ -1984,7 +1993,8 @@
       if (!wanted.has(row.dataset.offlineQuarter)) row.remove();
     }
     let cursor = list.firstElementChild;
-    for (const quarter of labels) {
+    let extra = 0;
+    for (const [position, quarter] of labels.entries()) {
       const state = stateByQuarter.get(quarter) || initialQuarterState(quarter);
       const view = quarterView(state);
       const canDownload = capabilityState === "ready";
@@ -1997,9 +2007,13 @@
         row.dataset.offlineQuarter = quarter;
         list.insertBefore(row, cursor);
       }
+      const earlier = position >= 5 && view.status === "NONE";
+      if (earlier) extra += 1;
+      row.toggleAttribute("data-earlier", earlier);
       const signature = JSON.stringify([view.status, state.error, view.status !== "COMPLETE" && canDownload]);
       if (row.viewSignature === signature) continue;
       row.viewSignature = signature;
+      row.dataset.status = view.status;
       const action = view.status === "COMPLETE"
         ? actionLabel(view.status)
         : canDownload ? actionLabel(view.status) : "离线不可用";
@@ -2013,8 +2027,13 @@
           </div>`
         : "";
       row.innerHTML = `
-        <div><strong>${quarter}</strong><span>${statusLabel(view.status)}</span>${state.error ? `<small>${escapeHtml(state.error)}</small>` : ""}</div>
-        <div class="offline-quarter__actions"><button type="button" class="button" data-quarter-action="${action}" aria-haspopup="${view.status === "COMPLETE" ? "menu" : "false"}" ${view.status !== "COMPLETE" && !canDownload ? "disabled" : ""}>${action}</button>${completeMenu}${view.status !== "COMPLETE" && removable ? `<button type="button" class="button" data-quarter-remove>${removeLabel(view.status)}</button>` : ""}</div>
+        <div class="offline-quarter__info"><strong>${quarter}</strong><span>${statusLabel(view.status)}</span>${state.error ? `<small>${escapeHtml(state.error)}</small>` : ""}</div>
+        <div class="offline-quarter__actions">
+          <button type="button" class="button" data-quarter-action="${action}"
+            ${view.status === "COMPLETE" ? `aria-expanded="false" aria-label="${quarter} 更多操作…"` : !canDownload ? "disabled" : ""}>${action}</button>
+          ${completeMenu}
+          ${removable ? `<button type="button" class="button" data-quarter-remove>${removeLabel(view.status)}</button>` : ""}
+        </div>
       `;
       row.querySelector("[data-quarter-action]")?.addEventListener("click", async () => {
         if (view.status === "COMPLETE") {
@@ -2046,6 +2065,38 @@
         }
         renderSettings(["quarter"]);
       });
+      if (completeMenu) row.onkeydown = (event) => {
+        const menu = row.querySelector("[data-quarter-menu]");
+        if (event.key !== "Escape" || !menu || menu.hidden) return;
+        menu.hidden = true;
+        const button = row.querySelector("[data-quarter-action]");
+        button.setAttribute("aria-expanded", "false");
+        button.focus({ preventScroll: true });
+      };
+    }
+    let toggle = container.querySelector("[data-more-quarters]");
+    if (!toggle && extra) {
+      toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "button";
+      toggle.dataset.moreQuarters = "";
+      list.id = "settings-quarter-list";
+      toggle.setAttribute("aria-controls", list.id);
+      // Keep the trigger before the rows it reveals, including in Tab order.
+      container.prepend(toggle);
+    }
+    if (toggle) {
+      const update = () => {
+        const expanded = list.hasAttribute("data-expanded");
+        toggle.hidden = !extra;
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.textContent = expanded ? "收起早期季度" : `展开其余 ${extra} 个季度`;
+      };
+      toggle.onclick = () => {
+        list.toggleAttribute("data-expanded");
+        update();
+      };
+      update();
     }
   }
 
@@ -2119,55 +2170,66 @@
     container.querySelector("[data-start-queue]").disabled = !count || !navigator.onLine || capabilityState !== "ready";
   }
 
+  function progressPercent(quarter, progress) {
+    if (!quarter || progress?.quarter !== quarter) return null;
+    const valid = (done, total) => Number.isSafeInteger(done) && Number.isSafeInteger(total)
+      && done >= 0 && done <= total;
+    const { verified_bytes: bytes, total_bytes: size, verified_resources: count, total_resources: total } = progress;
+    if (!valid(count, total) || !valid(bytes, size) || !total) return null;
+    return Math.floor(100 * (size ? bytes / size : count / total));
+  }
+
+  async function failureSummary(quarter) {
+    const progress = await readMeta(progressMetaName(quarter)).catch(() => null);
+    const percent = progressPercent(quarter, progress);
+    const saved = percent === null ? "" : ` · 已保存 ${percent}%`;
+    return `<p class="queue-failure"><strong>${escapeHtml(quarter)}</strong> 下载未完成${saved}</p>`;
+  }
+
   async function renderQueue(container) {
-    if (!container) return;
     const queue = await currentQueue();
     if (settingsDirty.has("queue")) return;
-    const progress = queue.progress;
-    const succeeded = queue.succeeded || queue.completed || [];
-    const failed = queue.failed || [];
+    const { progress, succeeded, failed, current, labels } = queue;
     const stateLabel = {
-      idle: "队列空闲",
+      idle: failed.length ? "本次下载已结束" : labels.length && labels.length === succeeded.length ? "已全部下载" : "暂无下载任务",
       downloading: "正在下载",
       paused: "已暂停",
       "waiting-network": "等待网络",
-      "waiting-service-worker": "等待离线能力",
+      "waiting-service-worker": "等待离线服务",
       cancelled: "已取消",
-    }[queue.state] || queue.state;
-    const progressTotal = progress?.total_bytes || progress?.total_resources || 0;
-    const progressCompleted = progress?.total_bytes
-      ? progress.verified_bytes
-      : progress?.verified_resources || 0;
-    const progressPercent = progressTotal
-      ? Math.min(100, Math.floor((progressCompleted / progressTotal) * 100))
-      : 0;
-    const progressHtml = progress
-      ? `<div class="queue-progress" data-queue-progress>
-          <div class="queue-progress__label"><strong>${escapeHtml(queue.current || "下载任务")}</strong><span>${progressPercent}%</span></div>
-          <progress max="100" value="${progressPercent}" aria-label="下载进度">${progressPercent}%</progress>
-          <p>${progress.verified_resources} / ${progress.total_resources} 个资源<br>${formatBytes(progress.verified_bytes)} / ${formatBytes(progress.total_bytes)}</p>
-        </div>`
-      : `<div class="queue-progress queue-progress--empty" data-queue-progress><p>当前没有进行中的下载任务。</p></div>`;
-    const failureHtml = queue.errors.length
-      ? `<p class="queue-failure">下载未完成 · 已保存 ${progressPercent}%</p>`
-      : "";
-    const errorsHtml = queue.errors.length
-      ? `<details class="queue-errors"><summary>查看错误详情（${queue.errors.length}）</summary><ul>${queue.errors.map((error) => `<li><strong>${escapeHtml(error.quarter)}</strong> · ${escapeHtml(error.stage)} · ${escapeHtml(error.summary)}</li>`).join("")}</ul></details>`
+    }[queue.state];
+    const percent = progressPercent(current, progress);
+    const bar = percent === null ? "" : `
+      <progress max="100" value="${percent}" aria-label="下载进度">${percent}%</progress>
+      <p>${progress.verified_resources} / ${progress.total_resources} 个资源 · ${formatBytes(progress.verified_bytes)} / ${formatBytes(progress.total_bytes)}</p>`;
+    const count = labels.length
+      ? `<span>完成 ${succeeded.length} / ${labels.length} 个季度${failed.length ? ` · ${failed.length} 个未完成` : ""}</span>`
       : "";
     let status = container.querySelector(".queue-status");
     if (!status) {
       container.innerHTML = `<div class="queue-status"><div data-queue-summary></div>
-        <div data-queue-errors></div><div class="queue-actions"></div></div>`;
+        <div class="queue-actions"></div><div data-queue-errors></div></div>`;
       status = container.firstElementChild;
     }
     status.querySelector("[data-queue-summary]").innerHTML = `
-      <p><strong>${escapeHtml(stateLabel)}</strong>${queue.current ? ` · ${escapeHtml(queue.current)}` : ""}</p>
-      ${progressHtml}
-      <p>成功 ${succeeded.length} · 失败 ${failed.length} / ${queue.labels.length} 个季度</p>
-      ${failureHtml}`;
-    if (status.errorsHtml !== errorsHtml) {
-      status.querySelector("[data-queue-errors]").innerHTML = errorsHtml;
-      status.errorsHtml = errorsHtml;
+      <div class="queue-progress" data-queue-progress>
+        <div class="queue-progress__label">
+          <strong>${current ? `${escapeHtml(current)} · ` : ""}${stateLabel}</strong>
+          ${percent === null ? count : `<b>${percent}%</b>`}
+        </div>
+        ${bar}${percent !== null && labels.length > 1 ? count : ""}
+      </div>`;
+    // Failed quarters have separate saved progress. Do not borrow the live
+    // percentage or reread the same failures on every resource notification.
+    const failureKey = JSON.stringify([queue.generation, failed, queue.errors]);
+    if (status.failureKey !== failureKey) {
+      const summaries = await Promise.all(failed.slice(0, 3).map(failureSummary));
+      if (settingsDirty.has("queue")) return;
+      const details = queue.errors.length
+        ? `<details class="queue-errors"><summary>查看错误详情（${queue.errors.length}）</summary><ul>${queue.errors.map((error) => `<li><strong>${escapeHtml(error.quarter)}</strong> · ${escapeHtml(error.stage)} · ${escapeHtml(error.summary)}</li>`).join("")}</ul></details>`
+        : "";
+      status.querySelector("[data-queue-errors]").innerHTML = summaries.join("") + details;
+      status.failureKey = failureKey;
     }
     if (status.dataset.state === queue.state) return;
     status.dataset.state = queue.state;
@@ -2175,7 +2237,7 @@
         ${["downloading", "waiting-network"].includes(queue.state) ? '<button type="button" class="button" data-queue-pause>暂停</button>' : ""}
         ${queue.state === "paused" ? '<button type="button" class="button button--ink" data-queue-resume>继续</button>' : ""}
         ${["downloading", "waiting-network", "waiting-service-worker", "paused"].includes(queue.state) ? '<button type="button" class="button" data-queue-cancel>取消</button>' : ""}
-      `;
+      `.trim();
     container.querySelector("[data-queue-pause]")?.addEventListener("click", pauseQueue);
     container.querySelector("[data-queue-resume]")?.addEventListener("click", resumeQueue);
     container.querySelector("[data-queue-cancel]")?.addEventListener("click", cancelQueue);

@@ -682,7 +682,8 @@ def test_settings_embeds_escaped_changelog_with_release_defaults(
     page = (tmp_path / "dist" / "site" / "settings" / "index.html").read_text(
         "utf-8"
     )
-    assert "06 / CHANGELOG" in page
+    assert 'aria-labelledby="settings-changelog-title"' in page
+    assert '<h2 id="settings-changelog-title">更新日志</h2>' in page
     assert f"当前程序版本</dt><dd>{__version__}" in page
     assert 'data-changelog-release="0.6.3"' in page
     assert '<details class="settings-changelog__release"' not in page

@@ -97,11 +97,17 @@ affected section. Progress updates leave unrelated quarter rows and the
 selector mounted. The queue's controls stay mounted while its state is
 unchanged, and unchanged error details retain their disclosure state.
 
-The ordinary UI uses `未下载`, `下载中 N%`, `已暂停`, `等待网络`, `下载未完成`,
-`已下载`, and `有更新`. Service Worker capability details and raw incomplete
-state names remain in the advanced diagnostics area. Pause, continue, cancel,
-retry, and online resume are explicit queue actions; cancel does not remove a
-verified quarter, and an interrupted update keeps the active version available.
+The task summary appears before the quarter list. Its live percentage belongs
+to the current quarter. The first three failed quarters have individual
+summaries based on their own saved progress. A missing record, wrong quarter
+or invalid counts suppress the percentage. The expandable error list retains
+the existing queue limit. Pause, continue and cancel leave verified resources
+intact. An interrupted update keeps its active package.
+
+The five newest rows and all saved or unfinished packages stay in view when
+the directory is collapsed. Expanding it changes visibility only. The index
+still supplies the complete bulk selection. A quarter's action menu closes
+on Escape and returns focus to the original trigger.
 
 ## Content lifecycle invariants
 

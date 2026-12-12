@@ -1790,6 +1790,35 @@
     const mobile = window.matchMedia("(max-width: 767px)");
     let modal = null;
     const background = new Set();
+    let dismissReturn = null;
+
+    function returnToRecord(row) {
+      dismissReturn?.();
+      const trigger = row?.querySelector("[data-open-subject]");
+      if (!trigger || !master.contains(trigger) || row.hidden || master.inert) return;
+      trigger.focus({ preventScroll: true });
+      // Keyboard users already have a persistent outline. A pointer return
+      // needs a landmark, but must never scroll an offscreen record into view.
+      if (document.activeElement !== trigger || trigger.matches(":focus-visible")) return;
+      const rect = trigger.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+
+      trigger.dataset.returned = "";
+      const events = new AbortController();
+      const timer = window.setTimeout(dismiss, 1200);
+      function dismiss() {
+        window.clearTimeout(timer);
+        events.abort();
+        delete trigger.dataset.returned;
+        dismissReturn = null;
+      }
+      dismissReturn = dismiss;
+      const options = { capture: true, signal: events.signal };
+      trigger.addEventListener("blur", dismiss, options);
+      root.addEventListener("click", dismiss, options);
+      root.addEventListener("input", dismiss, options);
+      window.addEventListener("pagehide", dismiss, options);
+    }
 
     function isolateBackground() {
       // Only touch siblings along the workspace path. The card list remains
@@ -1837,6 +1866,7 @@
 
     function renderVisibility(suppressFocus = false) {
       const mode = state.workspaceMode;
+      if (mode !== "scope") dismissReturn?.();
       for (const [name, panel] of Object.entries(panels)) {
         const hidden = name !== mode;
         if (panel.hidden !== hidden) panel.hidden = hidden;
@@ -1848,6 +1878,7 @@
     }
 
     function setAvailable(available) {
+      if (!available) dismissReturn?.();
       panels.detail.inert = !available;
       panels.filter.inert = !available;
       master.inert = !available || Boolean(modal);
@@ -1875,7 +1906,10 @@
     });
 
     mobile.addEventListener("change", () => syncModal());
-    return { renderVisibility, setAvailable, detail: createDetail(panels.detail, closeDetail) };
+    return {
+      renderVisibility, setAvailable, returnToRecord,
+      detail: createDetail(panels.detail, closeDetail),
+    };
   }
 
   window.BsbWorkspace = Object.freeze({ create: createWorkspace });
@@ -2230,11 +2264,6 @@
     }
   }
 
-  function focusRecordTrigger(recordKey) {
-    rows.find((row) => row.dataset.recordKey === recordKey)
-      ?.querySelector("[data-open-subject]")?.focus({ preventScroll: true });
-  }
-
   function restoreListScroll() {
     if (window.innerWidth >= 768 || !state.listScrollTop) return;
     const target = state.listScrollTop;
@@ -2295,7 +2324,7 @@
       clearSelection(false);
       if (previousSelection) updateRowSelection(previousSelection, false);
       workspace.renderVisibility();
-      focusRecordTrigger(recordKey);
+      workspace.returnToRecord(rowByKey.get(recordKey));
       restoreListScroll();
       window.history.back();
       return;
@@ -2303,7 +2332,7 @@
     clearSelection(true);
     if (previousSelection) updateRowSelection(previousSelection, false);
     workspace.renderVisibility();
-    focusRecordTrigger(recordKey);
+    workspace.returnToRecord(rowByKey.get(recordKey));
     restoreListScroll();
   }
 
@@ -2316,7 +2345,7 @@
         updateRowSelection(previousKey, false);
         workspace.renderVisibility();
         if (!suppressFocusAndScroll) {
-          focusRecordTrigger(previousKey);
+          workspace.returnToRecord(rowByKey.get(previousKey));
           restoreListScroll();
         }
       }
@@ -3032,7 +3061,7 @@
     // Selection updates synchronously. Its detail request renders later and
     // has no say over the history entry this navigation belongs to.
     openHash(routeOptions);
-    if (returnKey) focusRecordTrigger(returnKey);
+    if (returnKey) workspace.returnToRecord(rowByKey.get(returnKey));
     if (!routeOptions.preserveHistory) {
       const detail = decodeArchiveDetail(new URL(window.location.href));
       const selected = recordByKey.get(state.selectedOccurrence);
@@ -3700,11 +3729,6 @@
     }
   }
 
-  function focusRecordTrigger(recordKey) {
-    rowByKey.get(recordKey)
-      ?.querySelector("[data-open-subject]")?.focus({ preventScroll: true });
-  }
-
   function restoreListScroll() {
     if (window.innerWidth >= 768 || !state.listScrollTop) return;
     const target = state.listScrollTop;
@@ -3940,7 +3964,7 @@
     clearSelection(!goBack);
     if (previousSelection) updateRowSelection(previousSelection, false);
     workspace.renderVisibility();
-    if (previousSelection) focusRecordTrigger(previousSelection);
+    if (previousSelection) workspace.returnToRecord(rowByKey.get(previousSelection));
     else if (window.innerWidth < 768) selectors.search?.focus({ preventScroll: true });
     restoreListScroll();
     if (goBack) window.history.back();
@@ -3955,7 +3979,7 @@
         clearSelection(false);
         updateRowSelection(previousKey, false);
         workspace.renderVisibility();
-        if (!suppressFocusAndScroll) focusRecordTrigger(previousKey);
+        if (!suppressFocusAndScroll) workspace.returnToRecord(rowByKey.get(previousKey));
       }
       if (!suppressFocusAndScroll) restoreListScroll();
       return;

@@ -179,6 +179,31 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
   width: 100%;
 }
 .subject-row__open:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+/* A pointer return gets a brief margin mark. Keep the focus outline independent. */
+.subject-row__open[data-returned]:focus:not(:focus-visible) { isolation: isolate; }
+.subject-row__open[data-returned]:focus:not(:focus-visible)::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: -5px;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-inline-start: 3px solid var(--accent-ink);
+}
+[data-view-mode="list"] .subject-row__open[data-returned]:focus:not(:focus-visible)::before {
+  inset-block: 4px;
+  border-radius: .6rem;
+}
+@keyframes return-to-record {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .subject-row__open[data-returned]:focus:not(:focus-visible)::before {
+    animation: return-to-record 440ms ease-in-out 720ms both;
+  }
+}
 .subject-row__cover {
   aspect-ratio: 2 / 3;
   background: var(--surface-muted);

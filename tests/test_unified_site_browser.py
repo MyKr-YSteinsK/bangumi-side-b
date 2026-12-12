@@ -3086,6 +3086,7 @@ def test_standalone_detail_edge_drag_threshold_direction_and_reduced_motion(
     page.evaluate(gesture, {"id": 12, "points": [[10, 360], [40, 430], [40, 430]]})
     assert detail.get_attribute("data-detail-gesture") == "cancel"
     assert detail.is_visible()
+    assert page.locator("[data-returned]").count() == 0
 
     page.evaluate(
         gesture, {"id": 13, "points": [[10, 360], [150, 360], [150, 360]]}
@@ -3097,6 +3098,8 @@ def test_standalone_detail_edge_drag_threshold_direction_and_reduced_motion(
     assert detail.get_attribute("data-detail-gesture") == "commit"
     assert "#bgm-" not in page.url
     assert trigger.evaluate("node => node === document.activeElement")
+    assert trigger.evaluate("""node => node.hasAttribute('data-returned')
+      && getComputedStyle(node, '::before').animationName === 'none'""")
 
 
 def test_mobile_archive_filter_workspace_is_full_width(

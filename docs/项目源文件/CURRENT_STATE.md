@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-93 · 返回列表时辨认原作品
+
+2026-12-12 · 源码 0.11.10 · [Issue #21](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/21)。接续 Plan-92 的 `b975390`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48956669926)）。触摸返回时，在原卡片的边缘短暂标出位置。键盘保留焦点框，减少动态效果时不播放淡出。标记只依附于发生返回的那条播出记录。见[对照数据](体验升级路线.md#改版复测)。
+
+返回提示 22 项、手势及详情等 21 项、路由与资源等 102 项、构建与版本 122 项、完整 PWA 84 项、发布冒烟 21 项通过，各组有重叠。只用隔离样本和自动化，未验收真机、访问真实 Bangumi 或发布 Pages。最终源码与 CI 见 Issue 回执。下一步关注长查询、无结果反馈和清除后的键盘焦点。
+
 ## Plan-92 · 连续翻页和键盘阅读
 
 2026-12-12 · 源码 0.11.9 · [Issue #20](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/20)。接续 Plan-91 的 `9272bef`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48955424565)）。两页共用分页控件，前后按钮名称固定，当前页不重复导航。窄屏保留首尾和当前页，键盘翻页直接定位首个结果。手机季度仍连续浏览。见[布局对照](体验升级路线.md#改版复测)。

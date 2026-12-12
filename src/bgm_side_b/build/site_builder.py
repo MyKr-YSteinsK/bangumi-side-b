@@ -900,6 +900,25 @@ def _media_switch() -> str:
     )
 
 
+def _empty_results() -> str:
+    return (
+        '<section class="no-results" data-no-results hidden>'
+        '<svg aria-hidden="true" viewBox="0 0 88 60" fill="none">'
+        '<rect x="10" y="12" width="40" height="40" rx="8" '
+        'transform="rotate(-12 10 12)" fill="currentColor" opacity=".13"/>'
+        '<rect x="24" y="8" width="40" height="43" rx="8" class="empty-page"/>'
+        '<g stroke="currentColor" stroke-width="2.5" stroke-linecap="round">'
+        '<path d="M34 19h18m-18 8h9m-9 8h5" opacity=".48"/>'
+        '<circle cx="59" cy="36" r="12" class="empty-page"/>'
+        '<path d="m68 45 10 10" stroke-width="4"/></g></svg>'
+        '<div role="status" aria-atomic="true"><strong></strong><p></p></div>'
+        '<div class="no-results__actions">'
+        '<button type="button" class="button button--ink" data-edit-query>修改搜索</button>'
+        '<button type="button" class="button" data-clear-all>清除筛选</button>'
+        '</div></section>'
+    )
+
+
 def _browse_controls(*, quarter: bool) -> str:
     return (
         '<div class="browser-controls">'
@@ -965,8 +984,8 @@ def _archive_html(app_assets: tuple[str, ...]) -> bytes:
         + '<p class="results-summary" data-results-summary>正在读取档案索引…</p>'
         '<div class="archive-pending-space" data-archive-pending aria-hidden="true" inert></div>'
         '<div class="results-sections" data-list-sections></div>'
-        '<p class="no-results" data-no-results hidden><strong>没有找到匹配作品</strong><br><span class="no-results__code">NO MATCH / 00</span> <button type="button" class="text-button" data-clear-all>清除筛选</button></p>'
-        '<nav class="pager" data-pager aria-label="结果分页"></nav></section>'
+        + _empty_results()
+        + '<nav class="pager" data-pager aria-label="结果分页"></nav></section>'
         '<aside class="workspace" data-workspace aria-live="polite">'
         '<section class="workspace-panel workspace-panel--scope" data-scope-panel aria-busy="true">'
         '<p class="loading-state">正在读取档案索引…</p></section>'
@@ -1243,8 +1262,8 @@ def _quarter_html(
         + _browse_controls(quarter=True)
         + '<p class="results-summary" data-results-summary></p>'
         f'<div class="results-sections" data-list-sections>{rendered}</div>'
-        '<p class="no-results" data-no-results hidden><strong>没有找到匹配作品</strong><br><span class="no-results__code">NO MATCH / 00</span> <button type="button" class="text-button" data-clear-all>清除筛选</button></p>'
-        '<nav class="pager" data-pager aria-label="结果分页"></nav></section>'
+        + _empty_results()
+        + '<nav class="pager" data-pager aria-label="结果分页"></nav></section>'
         '<aside class="workspace" data-workspace aria-live="polite">'
         '<section class="workspace-panel workspace-panel--scope" data-scope-panel></section>'
         '<section class="workspace-panel" id="detail-panel" data-detail-panel hidden></section>'

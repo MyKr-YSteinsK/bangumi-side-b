@@ -87,6 +87,7 @@ python -m pytest -m release_smoke -q
 - 公共资源身份变更另跑 `python -m pytest tests/test_retained_resources.py tests/test_versioned_assets_browser.py -q`。该组在隔离目录生成三代站点，浏览器测试使用本机 Chromium 与 WebKit。
 - Archive 路由与异步选择回归入口为 `python -m pytest tests/test_archive_routing_browser.py -q`。它从合成 SQLite 生成 v2 站点，覆盖两种浏览器和重叠请求。交互用例在 `tests/test_unified_site_browser.py`，其中 `-k "scope or pagination or shared_url or draft or standalone or keyboard_focus or ime_commit"` 可定位共享路由、移动操作和焦点。改动影响应用主脚本时，用 `python -m pytest tests/test_pwa_browser.py -q` 核对完整 PWA 组。
 - 海报对话框在原生 `close` 事件中移除。测试按 Esc 或点遮罩后要等待节点脱离 DOM 再清点，直接读数量可能仍为 1。点海报本身应保持打开。
+- `tests/test_empty_results_browser.py` 覆盖长条件与实际命中、修改搜索、清除后的焦点和后退、媒介没有记录。同步跑 `tests/test_unified_site_browser.py -k "ime_commit or shared_url"`，保持输入法组词期间已有条件和列表稳定。两个引擎都可能把横排 flex 子元素的可见文本读成两行，按钮改版时同时核对文本与移除符号位置。
 - `tests/test_pagination_browser.py` 在两个引擎上检查实际页码命中、断行、焦点、返回、视图和搜索。数字用“第 N 页”定位，方向按钮用“上一页”“下一页”。长分页选取 229 条模拟播出记录，默认 20 条一页，最后一页 9 条。手机季度连续浏览应隐藏分页。
 - `tests/test_browse_layout_browser.py` 核对首卡位置和标题、资料、评分、徽标的实际布局。跨年样本用目录回放，季度看首播日期，档案同时看所属季节。按 `scrollWidth` 与 `scrollHeight` 检查截断时也要数首屏完整作品，避免换行使列表过疏。
 - 外观、首屏和编辑回归用 `python -m pytest tests/test_appearance_browser.py tests/test_browse_layout_browser.py tests/test_browse_edits_browser.py tests/test_mobile_webkit_browser.py -q`。在 Windows 并行跑回环服务时，使用共享的 `_server` 分配独占端口。若构建出的 CSS 与浏览器读到的样式不符，先核对响应和端口所属进程。复用地址可能让不同测试服务共用同一端口。

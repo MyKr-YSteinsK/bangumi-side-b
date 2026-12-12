@@ -1,5 +1,13 @@
 # Bangumi Side B 当前状态
 
+## Plan-94 · 搜索与筛选恢复
+
+2026-12-12 · 源码 0.11.11 · [Issue #22](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/22)。接续 Plan-93 的 `9b4ac59`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48961303808)）。无匹配时可直接修改搜索或清除条件。长条件保留移除符号，完整文本继续用于编辑和匹配。键盘移除后可继续操作。见[对照数据](体验升级路线.md#改版复测)。
+
+新增长条件与无结果 26 项、搜索与编辑 86 项、构建与版本 122 项、路由和资源等 100 项、完整 PWA 84 项、发布冒烟 21 项通过。分组有重叠。使用隔离自动化，未做真机验收、真实同步或 Pages 发布。最终源码与 CI 见 Issue 回执。
+
+下一步关注手机筛选面板。在 2026 年档案电视动画样本上，360×800 和 393×852 视口各有 3 和 4 个选项的中心被底部应用按钮覆盖，两引擎一致。
+
 ## Plan-93 · 返回列表时辨认原作品
 
 2026-12-12 · 源码 0.11.10 · [Issue #21](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/21)。接续 Plan-92 的 `b975390`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48956669926)）。触摸返回时，在原卡片的边缘短暂标出位置。键盘保留焦点框，减少动态效果时不播放淡出。标记只依附于发生返回的那条播出记录。见[对照数据](体验升级路线.md#改版复测)。

@@ -839,6 +839,120 @@
     return true;
   }
 
+  function filterItems({ query, filters }) {
+    return [
+      ...(query ? [{ label: `搜索：${query}`, type: "query" }] : []),
+      ...filters.sources.map(value => ({ label: `来源：${sourceLabel(value)}`, type: "sources", value })),
+      ...filters.tags.map(value => ({ label: `标签：${value}`, type: "tags", value })),
+      ...filters.sections.map(value => ({ label: `分区：${appearanceLabel(value)}`, type: "sections", value })),
+    ];
+  }
+
+  function filterChip(label, remove) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "active-filter";
+    button.setAttribute("aria-description", "移除此条件");
+    const text = document.createElement("span");
+    text.textContent = label;
+    const dismiss = document.createElement("span");
+    dismiss.setAttribute("aria-hidden", "true");
+    dismiss.textContent = " ×";
+    button.append(text, dismiss);
+    button.addEventListener("click", remove);
+    return button;
+  }
+
+  function createResultFeedback(root, state, applyChange) {
+    const search = root.querySelector("[data-search]");
+    const strip = root.querySelector("[data-active-filters]");
+    const empty = root.querySelector("[data-no-results]");
+    const title = empty.querySelector("strong");
+    const message = empty.querySelector("p");
+    const edit = empty.querySelector("[data-edit-query]");
+    const clear = empty.querySelector("[data-clear-all]");
+
+    function apply() {
+      search.value = state.query;
+      state.page = 1;
+      applyChange();
+    }
+
+    function chip(item) {
+      const button = filterChip(item.label, event => {
+        const index = Array.prototype.indexOf.call(strip.children, button);
+        if (item.type === "query") state.query = "";
+        else state.filters[item.type] = state.filters[item.type].filter(v => v !== item.value);
+        apply();
+        if (event.detail === 0) {
+          (strip.children[index] || strip.lastElementChild || search).focus();
+        }
+      });
+      button.dataset.activeFilterType = item.type;
+      return button;
+    }
+
+    function renderChips() {
+      const items = filterItems(state);
+      strip.replaceChildren(...items.map(chip));
+      strip.hidden = items.length === 0;
+    }
+
+    function updateQuery() {
+      const current = strip.querySelector('[data-active-filter-type="query"]');
+      if (!state.query) current?.remove();
+      else {
+        const label = `搜索：${state.query}`;
+        if (current) current.firstElementChild.textContent = label;
+        else strip.prepend(chip({ type: "query", label }));
+        strip.scrollLeft = 0;
+      }
+      strip.hidden = !strip.childElementCount;
+    }
+
+    function showEmpty(show, noLocalData = false) {
+      if (!show) {
+        if (!empty.hidden) empty.hidden = true;
+        return;
+      }
+      const query = Boolean(state.query);
+      const filtered = Object.values(state.filters).some(values => values.length);
+      const medium = state.media === "movie" ? "剧场版" : "电视动画";
+      const heading = noLocalData ? "本机暂无可用季度" :
+        query ? "没找到这部作品" : filtered ? "没有符合条件的作品" : `当前范围暂无${medium}`;
+      const hint = noLocalData ? "联网后，可在离线设置中下载季度资料。" :
+        query && filtered ? "试试缩短关键词，或移除上方的筛选条件。" :
+        query ? "试试片名中的几个字、别名或作品 ID。" :
+        filtered ? "可以移除上方的某个条件，或重新筛选。" :
+        state.scope?.kind === "local" ? "可以切换作品类型，或下载其他季度。" :
+        "可以切换作品类型，或换个时间范围。";
+      const clearLabel = query && filtered ? "清除全部" : query ? "清除搜索" : "清除筛选";
+      if (title.textContent !== heading) title.textContent = heading;
+      if (message.textContent !== hint) message.textContent = hint;
+      if (clear.textContent !== clearLabel) clear.textContent = clearLabel;
+      const hideEdit = noLocalData || !query;
+      const hideClear = noLocalData || !(query || filtered);
+      if (edit.hidden !== hideEdit) edit.hidden = hideEdit;
+      if (clear.hidden !== hideClear) clear.hidden = hideClear;
+      if (empty.hidden) empty.hidden = false;
+    }
+
+    edit.addEventListener("click", () => {
+      search.focus();
+      search.select();
+    });
+    clear.addEventListener("click", event => {
+      withResultMotion("clear-filter", root, () => {
+        state.query = "";
+        state.filterOptionQuery = "";
+        state.filters = { sources: [], tags: [], sections: [] };
+        apply();
+      });
+      if (event.detail === 0) search.focus();
+    });
+    return { renderChips, updateQuery, showEmpty };
+  }
+
   function renderFilterEditor(config) {
     const { panel, state, records, search, onChange, onClose } = config;
     if (!panel || state.workspaceMode !== "filter") return;
@@ -870,21 +984,12 @@
       renderFilterEditor(config);
     }
 
-    const { query, filters } = edit;
-    const activeValues = [
-      ...(query ? [{ label: `搜索：${query}`, type: "query" }] : []),
-      ...filters.sources.map((value) => ({ label: `来源：${sourceLabel(value)}`, type: "sources", value })),
-      ...filters.tags.map((value) => ({ label: `标签：${value}`, type: "tags", value })),
-      ...filters.sections.map((value) => ({ label: `分区：${appearanceLabel(value)}`, type: "sections", value })),
-    ];
+    const { filters } = edit;
+    const activeValues = filterItems(edit);
     const active = panel.querySelector("[data-filter-workspace-active]");
     active.hidden = activeValues.length === 0;
     for (const item of activeValues) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "active-filter";
-      button.textContent = `${item.label} ×`;
-      button.addEventListener("click", () => {
+      const button = filterChip(item.label, () => {
         if (item.type === "query") edit.query = "";
         else filters[item.type] = filters[item.type].filter((value) => value !== item.value);
         refresh();
@@ -1091,6 +1196,7 @@
     beginFilterDraft,
     commitFilterDraft,
     renderFilterEditor,
+    createResultFeedback,
     normalizeFiltersForMedia,
     paginationTokens,
     createPager,
@@ -1936,8 +2042,10 @@
   const filterPanel = quarterRoot.querySelector("[data-filter-panel]");
   const search = quarterRoot.querySelector("[data-search]");
   const summary = quarterRoot.querySelector("[data-results-summary]");
-  const noResults = quarterRoot.querySelector("[data-no-results]");
-  const activeFilters = quarterRoot.querySelector("[data-active-filters]");
+  const feedback = archive.createResultFeedback(quarterRoot, state, () => {
+    clearSelection(true);
+    render();
+  });
   const renderPager = archive.createPager(quarterRoot, (page) => {
     state.page = page;
     clearSelection(true);
@@ -2039,36 +2147,6 @@
     }
   }
 
-  function updateQueryFilterChip() {
-    if (!activeFilters) return;
-    let button = activeFilters.querySelector('[data-active-filter-type="query"]');
-    if (state.query) {
-      const label = `搜索：${state.query} ×`;
-      if (!button) {
-        button = document.createElement("button");
-        button.type = "button";
-        button.className = "active-filter";
-        button.dataset.activeFilterType = "query";
-        button.addEventListener("click", () => {
-          state.query = "";
-          if (search) search.value = "";
-          state.page = 1;
-          clearSelection(true);
-          render();
-        });
-        activeFilters.prepend(button);
-      }
-      if (button.firstChild?.nodeType === Node.TEXT_NODE) {
-        if (button.firstChild.nodeValue !== label) button.firstChild.nodeValue = label;
-      } else {
-        button.textContent = label;
-      }
-    } else {
-      button?.remove();
-    }
-    activeFilters.hidden = activeFilters.childElementCount === 0;
-  }
-
   function renderRows(result, { preserveUnmatchedOrder = false } = {}) {
     const visibleRecords = window.innerWidth < 768 ? result.all : result.pageRecords;
     const visible = new Set(visibleRecords.map((record) => record.key));
@@ -2141,9 +2219,7 @@
       const label = phase === "loading" ? `${result.total} 部 · 正在读取详情…` : text;
       if (summary.textContent !== label) summary.textContent = label;
     }
-    if (noResults && noResults.hidden !== (result.total !== 0)) {
-      noResults.hidden = result.total !== 0;
-    }
+    feedback.showEmpty(result.total === 0);
     archive.setResultMotionGroups(quarterRoot, sections.map((section) => {
       const media = section.dataset.listSection === "movie" ? "MOVIE" : "TV";
       const appearance = section.dataset.appearanceSection;
@@ -2155,44 +2231,13 @@
     }));
   }
 
-  function renderActiveFilters() {
-    if (!activeFilters) return;
-    activeFilters.replaceChildren();
-    const values = [
-      ...(state.query ? [{ label: `搜索：${state.query}`, type: "query", value: state.query }] : []),
-      ...state.filters.sources.map((value) => ({ label: `来源：${archive.sourceLabel(value)}`, type: "sources", value })),
-      ...state.filters.tags.map((value) => ({ label: `标签：${value}`, type: "tags", value })),
-      ...state.filters.sections.map((value) => ({ label: `分区：${archive.appearanceLabel(value)}`, type: "sections", value })),
-    ];
-    activeFilters.hidden = values.length === 0;
-    for (const item of values) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "active-filter";
-      button.dataset.activeFilterType = item.type;
-      button.textContent = `${item.label} ×`;
-      button.addEventListener("click", () => {
-        if (item.type === "query") {
-          state.query = "";
-          if (search) search.value = "";
-        } else {
-          state.filters[item.type] = state.filters[item.type].filter((value) => value !== item.value);
-        }
-        state.page = 1;
-        clearSelection(true);
-        render();
-      });
-      activeFilters.append(button);
-    }
-  }
-
   function render({ suppressFocus = false } = {}) {
     quarterRoot.dataset.viewMode = state.viewMode;
     const result = archive.applyPipeline(records, state);
     state.page = result.page;
     renderRows(result);
     renderScope(result);
-    renderActiveFilters();
+    feedback.renderChips();
     renderPager(result);
     workspace.renderVisibility(suppressFocus);
     const sortButton = quarterRoot.querySelector("[data-sort-toggle]");
@@ -2221,7 +2266,7 @@
     state.page = result.page;
     renderRows(result, { preserveUnmatchedOrder: true });
     renderScopeSummary(result);
-    updateQueryFilterChip();
+    feedback.updateQuery();
     renderPager(result);
     workspace.renderVisibility();
   }
@@ -2500,17 +2545,6 @@
       renderFilterPanel();
       render();
     });
-    quarterRoot.querySelector("[data-clear-all]")?.addEventListener("click", () => {
-      archive.withResultMotion("clear-filter", quarterRoot, () => {
-        state.query = "";
-        state.filterOptionQuery = "";
-        state.filters = { sources: [], tags: [], sections: [] };
-        if (search) search.value = "";
-        state.page = 1;
-        clearSelection(true);
-        render();
-      });
-    });
     rows.forEach((row) => row.querySelector("[data-open-subject]")?.addEventListener("click", () => {
       selectRecord(recordByKey.get(row.dataset.recordKey));
     }));
@@ -2711,6 +2745,11 @@
     closeFilterAndRestoreFocus, renderFilterPanel,
   );
   let entrancePlayed = false;
+  const feedback = archive.createResultFeedback(root, state, () => {
+    clearSelection(false);
+    render();
+    writeArchiveUrl();
+  });
   const renderPager = archive.createPager(root, (page) => {
     state.page = page;
     clearSelection(false);
@@ -3749,72 +3788,11 @@
         : `${result.total} / ${total} 条播出记录 · 第 ${result.page} / ${result.pageCount} 页`;
       if (selectors.summary.textContent !== text) selectors.summary.textContent = text;
     }
-    const hideNoResults = result.total !== 0 || Boolean(localIssue);
-    if (selectors.noResults && selectors.noResults.hidden !== hideNoResults) {
-      selectors.noResults.hidden = hideNoResults;
-    }
+    feedback.showEmpty(
+      !result.total && !localIssue,
+      state.scope.kind === "local" && !localCoverage?.verifiedQuarters.length,
+    );
     renderLocalStatus();
-  }
-
-  function renderActiveFilters() {
-    if (!selectors.activeFilters) return;
-    selectors.activeFilters.replaceChildren();
-    const values = [
-      ...(state.query ? [{ type: "query", value: state.query, label: `搜索：${state.query}` }] : []),
-      ...state.filters.sources.map((value) => ({ type: "sources", value, label: `来源：${archive.sourceLabel(value)}` })),
-      ...state.filters.tags.map((value) => ({ type: "tags", value, label: `标签：${value}` })),
-      ...state.filters.sections.map((value) => ({ type: "sections", value, label: `分区：${archive.appearanceLabel(value)}` })),
-    ];
-    selectors.activeFilters.hidden = values.length === 0;
-    values.forEach((item) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "active-filter";
-      button.dataset.activeFilterType = item.type;
-      button.textContent = `${item.label} ×`;
-      button.addEventListener("click", () => {
-        if (item.type === "query") {
-          state.query = "";
-          if (selectors.search) selectors.search.value = "";
-        } else state.filters[item.type] = state.filters[item.type].filter((value) => value !== item.value);
-        state.page = 1;
-        clearSelection(false);
-        render();
-        writeArchiveUrl();
-      });
-      selectors.activeFilters.append(button);
-    });
-  }
-
-  function updateQueryFilterChip() {
-    if (!selectors.activeFilters) return;
-    let button = selectors.activeFilters.querySelector('[data-active-filter-type="query"]');
-    if (state.query) {
-      const label = `搜索：${state.query} ×`;
-      if (!button) {
-        button = document.createElement("button");
-        button.type = "button";
-        button.className = "active-filter";
-        button.dataset.activeFilterType = "query";
-        button.addEventListener("click", () => {
-          state.query = "";
-          if (selectors.search) selectors.search.value = "";
-          state.page = 1;
-          clearSelection(false);
-          render();
-          writeArchiveUrl();
-        });
-        selectors.activeFilters.prepend(button);
-      }
-      if (button.firstChild?.nodeType === Node.TEXT_NODE) {
-        if (button.firstChild.nodeValue !== label) button.firstChild.nodeValue = label;
-      } else {
-        button.textContent = label;
-      }
-    } else {
-      button?.remove();
-    }
-    selectors.activeFilters.hidden = selectors.activeFilters.childElementCount === 0;
   }
 
   function render({ suppressFocus = false } = {}) {
@@ -3824,7 +3802,7 @@
     state.page = result.page;
     renderRows(result);
     renderScope(result);
-    renderActiveFilters();
+    feedback.renderChips();
     renderPager(result);
     workspace.renderVisibility(suppressFocus);
     const sortButton = root.querySelector("[data-sort-toggle]");
@@ -3855,7 +3833,7 @@
     state.page = result.page;
     renderRows(result);
     renderScopeSummary(result);
-    updateQueryFilterChip();
+    feedback.updateQuery();
     renderPager(result);
     workspace.renderVisibility();
     writeArchiveUrl({ replace: true });
@@ -4196,16 +4174,6 @@
     document.addEventListener("bsb-quarter-sheet-open", () => closeSortPopover());
     document.addEventListener("bsb-mobile-menu-open", () => closeSortPopover());
     window.addEventListener("scroll", () => closeSortPopover(), { passive: true });
-    root.querySelector("[data-clear-all]")?.addEventListener("click", () => archive.withResultMotion("clear-filter", root, () => {
-      state.query = "";
-      state.filterOptionQuery = "";
-      state.filters = { sources: [], tags: [], sections: [] };
-      if (selectors.search) selectors.search.value = "";
-      state.page = 1;
-      clearSelection(false);
-      render();
-      writeArchiveUrl();
-    }));
     root.querySelector("[data-range-apply]")?.addEventListener("click", () => {
       const range = normalRange(root.querySelector("[data-archive-from]")?.value, root.querySelector("[data-archive-to]")?.value);
       if (range) setScope("range", range);

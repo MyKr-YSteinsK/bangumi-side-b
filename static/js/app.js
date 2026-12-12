@@ -55,6 +55,13 @@
       .toLocaleLowerCase();
   }
 
+  const escapeHtml = (value) => String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
   function formatRating(value) {
     if (value === null || value === undefined || value === "") return "—";
     const number = Number(value);
@@ -951,6 +958,7 @@
     VIEW_MODE_KEY,
     normalize,
     formatRating,
+    escapeHtml,
     hasEpisodeCount,
     readPageSize,
     writePageSize,
@@ -1496,6 +1504,127 @@
     return { cancel, lockBackground, unlockBackground };
   }
 
+  function createDetail(panel, closeDetail) {
+    const { appearanceLabel, formatRating, hasEpisodeCount, sourceLabel, escapeHtml: esc } = window.BsbArchive;
+    let body;
+    let back;
+    let context;
+
+    // Preserve the same return button through loading, failure and retry.
+    function show(label, content) {
+      if (!body) {
+        panel.innerHTML = `
+          <div class="detail-head"><div class="detail-topbar" role="navigation" aria-label="详情导航">
+            <button type="button" class="detail-close" data-detail-close aria-label="返回结果">
+              <span class="detail-close__icon" aria-hidden="true">←</span>
+              <span class="detail-close__back">返回结果</span>
+            </button>
+            <p class="detail-topbar__context"></p>
+          </div></div>
+          <div class="detail-body"></div>`;
+        back = panel.querySelector("[data-detail-close]");
+        back.addEventListener("click", closeDetail);
+        context = panel.querySelector(".detail-topbar__context");
+        body = panel.querySelector(".detail-body");
+      }
+      context.textContent = label;
+      body.innerHTML = content;
+      panel.scrollTop = 0;
+    }
+
+    function labelFor(record) {
+      const kind = record.media === "MOVIE" ? "剧场版 · 首映" : `TV · ${appearanceLabel(record.appearance)}`;
+      return record.quarter ? `${kind} · ${record.quarter}` : kind;
+    }
+
+    function openLightbox(record, cover) {
+      const dialog = document.createElement("dialog");
+      dialog.className = "cover-lightbox";
+      dialog.setAttribute("aria-label", `查看 ${record.preferred_title} 封面`);
+      const image = new Image();
+      image.src = `../${cover}`;
+      image.alt = record.preferred_title;
+      dialog.append(image);
+      document.body.append(dialog);
+      dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      dialog.showModal();
+    }
+
+    function tags(title, values) {
+      if (!values.length) return "";
+      const items = values.map((value) => `<span class="tag">${esc(value)}</span>`).join("");
+      return `<section class="detail-section"><h3>${title}</h3><div class="detail-tags">${items}</div></section>`;
+    }
+
+    function showRecord(record) {
+      const cover = record.cover || record.cover_url;
+      const poster = cover
+        ? `<button type="button" class="detail-cover-button" data-lightbox aria-label="查看封面">
+            <img src="../${esc(cover)}" alt="${esc(record.preferred_title)}" width="180" height="270">
+          </button>`
+        : '<div class="detail-cover--missing">暂无封面</div>';
+      const original = record.original_title && record.original_title !== record.preferred_title
+        ? `<p class="detail-original">${esc(record.original_title)}</p>` : "";
+      const rating = formatRating(record.score ?? record.rating_score);
+      const count = record.rating_count == null ? "" : `<span>${esc(record.rating_count)} 人评分</span>`;
+      const ratingLine = rating === "—"
+        ? '<span>暂无评分</span>'
+        : `<strong class="detail-score" aria-label="评分 ${rating}">${rating}</strong>${count}`;
+      const facts = [
+        record.air_date && ["播出日期", record.air_date],
+        hasEpisodeCount(record.episode_count) && ["集数", `${record.episode_count} 话`],
+        ["来源", sourceLabel(record.source)],
+        record.end_date && ["结束日期", record.end_date],
+        record.premiere_quarter && record.premiere_quarter !== record.quarter
+          && ["首播季度", record.premiere_quarter],
+      ].filter(Boolean).map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join("");
+      const summary = record.display_summary || record.summary;
+      const link = record.bangumi_url || ("https://" + "bgm.tv/subject/" + record.id);
+      show(labelFor(record), `
+        <div class="detail-hero">
+          ${poster}
+          <div class="detail-titles">
+            <h2>${esc(record.preferred_title)}</h2>
+            ${original}
+            <div class="detail-rating">${ratingLine}</div>
+          </div>
+        </div>
+        <dl class="detail-facts">${facts}</dl>
+        ${summary ? `<section class="detail-section detail-summary"><h3>简介</h3><p>${esc(summary)}</p></section>` : ""}
+        ${tags("标签", record.allowed_tags)}
+        ${tags("别名", record.aliases)}
+        <p class="detail-footer"><span class="detail-id">SUBJECT / ${esc(record.id)}</span>
+          <a class="text-link" href="${esc(link)}" target="_blank" rel="noreferrer">在 Bangumi 查看 ↗</a></p>`);
+      body.querySelector("[data-lightbox]")?.addEventListener("click", () => openLightbox(record, cover));
+    }
+
+    function showLoading(record) {
+      show(labelFor(record), `<div class="detail-notice" role="status">
+        <p class="detail-notice__title">${esc(record.preferred_title)}</p>
+        <p class="loading-state">正在读取季度详情…</p></div>`);
+    }
+
+    function showError(record, retry) {
+      const action = retry ? '<button type="button" class="button" data-detail-retry>重新加载</button>' : "";
+      const hint = retry ? "请检查网络后重试，或返回结果继续浏览。" : "本机暂无这条记录的完整资料。";
+      show(labelFor(record), `<section class="detail-notice">
+        <h2>暂时无法加载详情</h2><p class="detail-notice__title">${esc(record.preferred_title)}</p>
+        <p>${hint}</p>${action}</section>`);
+      body.querySelector("[data-detail-retry]")?.addEventListener("click", () => {
+        back.focus({ preventScroll: true });
+        retry();
+      }, { once: true });
+    }
+
+    function showMissing(occurrence, message) {
+      show(occurrence, `<section class="detail-notice"><h2>播出记录当前不可用</h2>
+        <p>${esc(message)} 请返回结果查看其他播出记录。</p></section>`);
+    }
+
+    return { showRecord, showLoading, showError, showMissing };
+  }
+
   // Both pages share the same workspace. Only its phone layout is modal.
   function createWorkspace(root, state, closeDetail, closeFilter, renderFilter) {
     const surface = root.querySelector("[data-workspace]");
@@ -1595,7 +1724,7 @@
     });
 
     mobile.addEventListener("change", () => syncModal());
-    return { renderVisibility, setAvailable };
+    return { renderVisibility, setAvailable, detail: createDetail(panels.detail, closeDetail) };
   }
 
   window.BsbWorkspace = Object.freeze({ create: createWorkspace });
@@ -1637,12 +1766,7 @@
   let searchComposing = false;
   let pendingPopstateHashchange = null;
 
-  const esc = (value) => String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  const esc = archive.escapeHtml;
 
   function hashFor(record) {
     return `#bgm-${record.id}`;
@@ -2028,37 +2152,6 @@
     restoreListScroll();
   }
 
-  function detailHtml(record) {
-    const aliases = Array.isArray(record.aliases) ? record.aliases : [];
-    const cover = record.cover || record.cover_url;
-    const coverHtml = cover
-      ? `<button type="button" class="detail-cover-button" data-lightbox aria-label="查看封面"><img src="../${esc(String(cover))}" alt="${esc(record.preferred_title)}" width="180" height="270"></button>`
-      : `<div class="detail-cover detail-cover--missing"><span>暂无封面</span></div>`;
-    const tags = (record.allowed_tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`).join("");
-    const summaryText = record.display_summary || record.summary;
-    const facts = [
-      record.quarter ? ["播出季度", record.quarter] : null,
-      record.premiere_quarter ? ["首播季度", record.premiere_quarter] : null,
-      archive.hasEpisodeCount(record.episode_count) ? ["集数", record.episode_count] : null,
-      record.air_date ? ["播出日期", record.air_date] : null,
-      record.end_date ? ["结束日期", record.end_date] : null,
-      ["评分", archive.formatRating(record.score ?? record.rating_score), "detail-score"],
-      record.rating_count !== null && record.rating_count !== undefined ? ["评分人数", record.rating_count] : null,
-      ["来源", archive.sourceLabel(record.source)],
-    ].filter(Boolean).map(([label, value, className]) => `<div><dt>${label}</dt><dd${className ? ` class="${className}"` : ""}>${esc(value)}</dd></div>`).join("");
-    return `<div class="detail-head"><div class="detail-topbar" role="navigation" aria-label="详情导航"><button type="button" class="detail-close" data-detail-close aria-label="返回结果"><span class="detail-close__icon" aria-hidden="true">←</span><span class="detail-close__back">返回结果</span></button>
-      <p class="workspace-panel__code detail-topbar__context">${esc(record.media)} / ${esc(record.appearance)}${record.appearance === "continuing" ? ' <span class="detail-appearance-badge">续播</span>' : ""}</p></div>
-      <div class="detail-hero">${coverHtml}<div><h2>${esc(record.preferred_title)}</h2>
-      ${record.original_title ? `<p class="detail-original">${esc(record.original_title)}</p>` : ""}
-      <p class="detail-id">SUBJECT / ${esc(record.id)}</p></div></div></div>
-      <dl class="detail-facts">${facts}</dl>
-      ${record.appearance === "continuing" ? `<p class="detail-continuing">当前归档：续播${record.premiere_quarter ? ` · 首播 ${esc(record.premiere_quarter)}` : ""}</p>` : ""}
-      ${aliases.length ? `<section class="detail-section"><h3>别名</h3><div class="detail-tags">${aliases.map((alias) => `<span class="tag">${esc(alias)}</span>`).join("")}</div></section>` : ""}
-      ${tags ? `<section class="detail-section"><h3>标签</h3><div class="detail-tags">${tags}</div></section>` : ""}
-      ${summaryText ? `<section class="detail-section detail-summary"><h3>简介</h3><p>${esc(summaryText).replaceAll("\n", "<br>")}</p></section>` : ""}
-      <p class="detail-footer"><a class="text-link" href="${esc(record.bangumi_url || ("https://" + "bgm.tv/subject/" + record.id))}" target="_blank" rel="noreferrer">在 Bangumi 查看 ↗</a></p>`;
-  }
-
   function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
     if (!record) return;
     const hadSelection = state.selectedOccurrence !== null;
@@ -2078,13 +2171,7 @@
       else setHash(record, replace, nextDetailHistoryEntry);
     }
     detailHistoryEntry = nextDetailHistoryEntry;
-    if (detailPanel) {
-      detailPanel.innerHTML = detailHtml(record);
-      detailPanel.hidden = false;
-      detailPanel.querySelector("[data-detail-close]")?.addEventListener("click", () => closeDetail(record.key));
-      detailPanel.querySelector("[data-lightbox]")?.addEventListener("click", () => openLightbox(record));
-      detailPanel.scrollTop = 0;
-    }
+    workspace.detail.showRecord(record);
     if (replace) {
       render({ suppressFocus });
     } else {
@@ -2114,21 +2201,6 @@
     workspace.renderVisibility();
     focusRecordTrigger(recordKey);
     restoreListScroll();
-  }
-
-  function openLightbox(record) {
-    const cover = record.cover || record.cover_url;
-    if (!cover) return;
-    const dialog = document.createElement("dialog");
-    dialog.className = "cover-lightbox";
-    dialog.setAttribute("aria-label", `查看 ${record.preferred_title} 封面`);
-    dialog.innerHTML = `<img src="../${esc(String(cover))}" alt="${esc(record.preferred_title)}">`;
-    document.body.append(dialog);
-    const close = () => { dialog.close(); dialog.remove(); };
-    dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
-    dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    dialog.showModal();
   }
 
   function openHash({ suppressFocusAndScroll = false, preserveHistory = false } = {}) {
@@ -2442,12 +2514,7 @@
   let pendingPopstateHashchange = null;
   let locationStateReady = false;
 
-  const esc = (value) => String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  const esc = archive.escapeHtml;
 
   function boundedArchiveText(value, limit) {
     return Array.from(String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, ""))
@@ -3618,70 +3685,6 @@
     restoreListScroll();
   }
 
-  function renderDetailPanel(contextHtml, bodyHtml, heroHtml = "") {
-    const panel = selectors.detailPanel;
-    if (!panel) return;
-    let head = panel.querySelector(".detail-head");
-    if (!head) {
-      panel.innerHTML = `<div class="detail-head"><div class="detail-topbar" role="navigation" aria-label="详情导航"><button type="button" class="detail-close" data-detail-close aria-label="返回结果"><span class="detail-close__icon" aria-hidden="true">←</span><span class="detail-close__back">返回结果</span></button><p class="workspace-panel__code detail-topbar__context"></p></div></div>`;
-      head = panel.firstElementChild;
-      head.querySelector("[data-detail-close]").addEventListener("click", closeDetail);
-    }
-    // Keep the return button mounted while a response updates the detail.
-    const context = head.querySelector(".detail-topbar__context");
-    if (context.innerHTML !== contextHtml) context.innerHTML = contextHtml;
-    head.querySelector(".detail-hero")?.remove();
-    while (head.nextSibling) head.nextSibling.remove();
-    if (heroHtml) head.insertAdjacentHTML("beforeend", heroHtml);
-    head.insertAdjacentHTML("afterend", bodyHtml);
-  }
-
-  function renderRecordDetail(record) {
-    const aliases = record.aliases || [];
-    const cover = record.cover || record.cover_url;
-    const coverHtml = cover
-      ? `<button type="button" class="detail-cover-button" data-lightbox aria-label="查看封面"><img src="../${esc(String(cover))}" alt="${esc(record.preferred_title)}" width="180" height="270"></button>`
-      : `<div class="detail-cover detail-cover--missing"><span>暂无封面</span></div>`;
-    const tags = (record.allowed_tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`).join("");
-    const summary = record.display_summary || "";
-    const facts = [
-      record.quarter ? ["当前季度", record.quarter] : null,
-      record.premiere_quarter ? ["首播季度", record.premiere_quarter] : null,
-      archive.hasEpisodeCount(record.episode_count) ? ["集数", record.episode_count] : null,
-      record.air_date ? ["播出日期", record.air_date] : null,
-      record.end_date ? ["结束日期", record.end_date] : null,
-      ["评分", archive.formatRating(record.score ?? record.rating_score), "detail-score"],
-      record.rating_count !== null && record.rating_count !== undefined ? ["评分人数", record.rating_count] : null,
-      ["来源", archive.sourceLabel(record.source)],
-    ].filter(Boolean).map(([label, value, className]) => `<div><dt>${label}</dt><dd${className ? ` class="${className}"` : ""}>${esc(value)}</dd></div>`).join("");
-    const badge = record.appearance === "continuing" ? ' <span class="detail-appearance-badge">续播</span>' : "";
-    const context = `${esc(record.media)} / ${esc(record.appearance)}${badge}`;
-    const hero = `<div class="detail-hero">${coverHtml}<div><h2>${esc(record.preferred_title)}</h2>${record.original_title ? `<p class="detail-original">${esc(record.original_title)}</p>` : ""}<p class="detail-id">SUBJECT / ${esc(record.id)}</p></div></div>`;
-    const body = `<dl class="detail-facts">${facts}</dl>
-      ${record.appearance === "continuing" ? `<p class="detail-continuing">当前归档：续播${record.premiere_quarter ? ` · 首播 ${esc(record.premiere_quarter)}` : ""}</p>` : ""}
-      ${aliases.length ? `<section class="detail-section"><h3>别名</h3><div class="detail-tags">${aliases.map((alias) => `<span class="tag">${esc(alias)}</span>`).join("")}</div></section>` : ""}
-      ${tags ? `<section class="detail-section"><h3>标签</h3><div class="detail-tags">${tags}</div></section>` : ""}
-      ${summary ? `<section class="detail-section detail-summary"><h3>简介</h3><p>${esc(summary).replaceAll("\n", "<br>")}</p></section>` : ""}
-      <p class="detail-footer"><a class="text-link" href="${esc(record.bangumi_url || ("https://" + "bgm.tv/subject/" + record.id))}" target="_blank" rel="noreferrer">在 Bangumi 查看 ↗</a></p>`;
-    renderDetailPanel(context, body, hero);
-    selectors.detailPanel?.querySelector("[data-lightbox]")?.addEventListener("click", () => openLightbox(record));
-  }
-
-  function openLightbox(record) {
-    const cover = record.cover || record.cover_url;
-    if (!cover) return;
-    const dialog = document.createElement("dialog");
-    dialog.className = "cover-lightbox";
-    dialog.setAttribute("aria-label", `查看 ${record.preferred_title} 封面`);
-    dialog.innerHTML = `<img src="../${esc(String(cover))}" alt="${esc(record.preferred_title)}">`;
-    document.body.append(dialog);
-    const close = () => { dialog.close(); dialog.remove(); };
-    dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
-    dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    dialog.showModal();
-  }
-
   function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
     if (
       !record
@@ -3706,8 +3709,7 @@
       else setDetailHash(record, replace, nextDetailHistoryEntry);
     }
     detailHistoryEntry = nextDetailHistoryEntry;
-    renderDetailPanel("DETAIL", '<p class="loading-state">正在读取季度详情…</p>');
-    if (selectors.detailPanel) selectors.detailPanel.scrollTop = 0;
+    workspace.detail.showLoading(record);
     if (replace) {
       render({ suppressFocus });
     } else {
@@ -3720,23 +3722,29 @@
     void populateSelectedDetail(record, request);
   }
 
-  async function populateSelectedDetail(record, request) {
+  async function populateSelectedDetail(record, request, reload = false) {
     const isCurrent = () => request === detailRequest
       && state.selectedOccurrence === record.key && activeScopeMatchesRecords();
     try {
       let detail = recordByKey.get(record.key);
       if (state.scope.kind !== "local") {
-        const quarterRecords = detailByQuarter.get(record.quarter)
-          || await loadQuarterDetails(record.quarter);
+        const cached = !reload && detailByQuarter.get(record.quarter);
+        const quarterRecords = cached || await loadQuarterDetails(record.quarter);
         if (!isCurrent()) return;
-        detailByQuarter.set(record.quarter, quarterRecords);
         detail = quarterRecords.find((item) => item.key === record.key);
+        // An incomplete response must not become a successful cached lookup.
+        if (detail) detailByQuarter.set(record.quarter, quarterRecords);
       }
       if (!detail) throw new Error("quarter detail record unavailable");
-      renderRecordDetail(detail);
+      workspace.detail.showRecord(detail);
     } catch {
       if (!isCurrent()) return;
-      renderDetailPanel("DATA UNAVAILABLE", "<h2>当前资料详情未完整生成</h2><p>建议重新 build。</p>");
+      const retry = () => {
+        if (!isCurrent() || state.workspaceMode !== "detail") return;
+        workspace.detail.showLoading(record);
+        void populateSelectedDetail(record, ++detailRequest, true);
+      };
+      workspace.detail.showError(record, state.scope.kind === "local" ? null : retry);
     }
   }
 
@@ -3827,10 +3835,7 @@
       workspace.renderVisibility();
       return;
     }
-    renderDetailPanel(
-      `APPEARANCE / ${esc(occurrence)}`,
-      `<h2>播出记录当前不可用</h2><p class="detail-summary">${esc(localMessage)} 查询条件只恢复浏览意图，不会补造或从其他季度替代。</p>`,
-    );
+    workspace.detail.showMissing(quarter, localMessage);
     workspace.renderVisibility(suppressFocus);
   }
 

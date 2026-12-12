@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-85 · 作品详情与失败恢复
+
+2026-12-12 · 源码 0.11.2 · [Issue #13](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/13)。接续 Plan-84 的 `0be4bf7`（[三项 CI 一次通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48930420521)）。季度与档案统一详情排版、等待与返回栏，海报随正文滚动。档案同源请求失败可在原页面重试，取消或切换后旧请求不提交结果。本机离线范围无联网重试。
+
+在隔离站上复现旧版文本挤压、固定头部过高和缺少原地重试。双引擎阅读、焦点和外观 53 项，详情与预览 38 项，跨页面等相关回归 92 项，完整 PWA 81 项，Chromium 冒烟 21 项均通过，各组有重叠。旧直链滚动用例的短文已能完整放入首屏，改用明确的长简介复验独立滚动，另保留短文无空滚动的断言。具体样本与尺寸见[改版复测](体验升级路线.md#改版复测)，命令见[运行手册](RUNBOOK.md)。仅执行开发验证，无真实 Bangumi 同步、真机验收或 Pages 发布。远端和 CI 见 Issue 回执。
+
 ## Plan-84 · 手机面板与切季连续性
 
 2026-12-12 · 源码 0.11.1 · [Issue #12](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/12)。接续 Plan-83 的 `d2a3ff6`（[CI](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48928623343) 首次 Windows 心跳测试超时，重跑失败作业后三项通过）。进度测试改用写入事件，保留关闭后不输出的验证，生产同步逻辑未变。

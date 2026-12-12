@@ -142,7 +142,7 @@ def test_direct_archive_detail_keeps_only_exit_during_wait_and_failure(
         expect(close).to_be_focused()
     assert len(pending) == 1
     pending[0].fulfill(status=503, body="Unavailable")
-    expect(panel).to_contain_text("当前资料详情未完整生成")
+    expect(panel).to_contain_text("暂时无法加载详情")
     expect(close).to_be_focused()
     page.keyboard.press("Escape")
     expect(panel).to_be_hidden()

@@ -337,7 +337,7 @@ def test_archive_detail_return_keeps_focus_and_position_when_response_arrives(
 
         release.set()
         heading = detail.get_by_role("heading", level=2)
-        expected_heading = "中文 101" if status == 200 else "当前资料详情未完整生成"
+        expected_heading = "中文 101" if status == 200 else "暂时无法加载详情"
         expect(heading).to_have_text(expected_heading)
         expect(close).to_be_focused()
         assert close.evaluate("node => node === window.focusedReturnButton")

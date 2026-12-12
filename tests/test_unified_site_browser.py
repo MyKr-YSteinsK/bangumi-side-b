@@ -1153,7 +1153,7 @@ def test_quarter_detail_movie_history_and_lightbox(
     assert "1 / 1" in page.locator("[data-results-summary]").inner_text()
     page.locator('[data-subject-id="202"] [data-open-subject]').click()
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
-    assert "MOVIE" in page.locator("[data-detail-panel]").inner_text()
+    assert "剧场版 · 首映" in page.locator("[data-detail-panel]").inner_text()
     page.locator("[data-detail-panel] [data-detail-close]").click()
     assert page.locator("[data-detail-panel]").is_hidden()
 
@@ -1516,7 +1516,7 @@ def test_archive_year_range_hash_and_same_origin_network(
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
     detail = page.locator("[data-detail-panel]").inner_text()
     assert "2026-04" in detail
-    assert "TV / PREMIERE" in detail
+    assert "TV · 首播" in detail
     assert all(url.startswith(site_server) for url in requests)
 
 
@@ -2803,9 +2803,17 @@ def test_mobile_detail_is_fixed_keeps_list_identity_and_unifies_history(
 def test_mobile_detail_direct_hash_close_fallback_and_own_scroll(
     chromium: BrowserContext,
     site_server: str,
+    unified_site: Path,
 ) -> None:
+    payload = json.loads(
+        (unified_site / "data/quarters/2026-07.json").read_text("utf-8")
+    )
+    payload["tv"]["continuing"][0]["display_summary"] = "长简介 " * 600
     page = chromium.new_page(viewport={"width": 393, "height": 852})
     page.set_default_timeout(8000)
+    page.route(
+        "**/data/quarters/2026-07.json*", lambda route: route.fulfill(json=payload)
+    )
     page.goto(f"{site_server}/2026-07/index.html#bgm-101")
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
     page.locator("[data-detail-panel]").evaluate(
@@ -2931,7 +2939,7 @@ def test_standalone_detail_edge_drag_threshold_direction_and_reduced_motion(
     if page_kind == "archive-pending":
         detail.get_by_text("正在读取季度详情", exact=False).wait_for()
     elif page_kind == "archive-failed":
-        detail.get_by_text("当前资料详情未完整生成").wait_for()
+        detail.get_by_text("暂时无法加载详情").wait_for()
     else:
         detail.locator(".detail-hero h2").wait_for()
     page_root = (
@@ -4879,7 +4887,7 @@ def test_search_input_paste_rapid_changes_and_ime_commit(
     assert page.locator('[data-active-filter-type="query"]').count() == 0
 
 
-def test_archive_detail_failure_stays_same_origin_and_reports_rebuild(
+def test_archive_detail_failure_stays_same_origin_and_offers_retry(
     preview_browser: Browser,
     site_server: str,
 ) -> None:
@@ -4897,12 +4905,11 @@ def test_archive_detail_failure_stays_same_origin_and_reports_rebuild(
     trigger = page.locator('[data-subject-id="101"] [data-open-subject]').first
     trigger.click()
     page.wait_for_function(
-        "document.querySelector('[data-detail-panel]')"
-        "?.textContent.includes('DATA UNAVAILABLE')"
+        "document.querySelector('[data-detail-panel] [data-detail-retry]') !== null"
     )
     detail = page.locator("[data-detail-panel]")
-    assert "当前资料详情未完整生成" in detail.inner_text()
-    assert "重新 build" in detail.inner_text()
+    assert "暂时无法加载详情" in detail.inner_text()
+    assert detail.get_by_role("button", name="重新加载").is_visible()
     close = detail.get_by_role("button", name="返回结果")
     assert close.is_visible()
     close.click()

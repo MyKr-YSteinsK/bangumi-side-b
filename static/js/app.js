@@ -961,19 +961,28 @@
     const options = window.BsbArchive.filterOptionMetadata(records, panelState);
     const { total } = window.BsbArchive.applyPipeline(records, panelState);
     const label = state.filterDraft ? `显示 ${total} 部` : `返回结果 · ${total} 部`;
+    const scrollTop = panel.querySelector(".filter-panel__body")?.scrollTop || 0;
     panel.innerHTML = `
       <div class="filter-panel__head">
-        <p class="workspace-panel__code">${state.filterDraft ? "关闭即取消本次修改" : "选择后立即生效"}</p>
-        <button type="button" class="detail-close" data-filter-close aria-label="关闭筛选"><span aria-hidden="true">×</span></button>
+        <h2>筛选</h2>
+        ${state.filterDraft ? "" : '<span class="filter-panel__hint">即时生效</span>'}
+        <button type="button" class="filter-workspace-clear" data-filter-workspace-clear aria-label="清除全部筛选">清空</button>
+        <button type="button" class="filter-panel__close" data-filter-close aria-label="${state.filterDraft ? "取消并关闭筛选" : "关闭筛选"}">
+          ${state.filterDraft ? "取消" : '<span aria-hidden="true">×</span>'}
+        </button>
       </div>
-      <h2>筛选资料</h2>
-      <p class="filter-workspace-summary" data-filter-workspace-summary>当前结果 ${total} 部</p>
-      <div class="active-filter-strip filter-workspace-active" data-filter-workspace-active></div>
-      <button type="button" class="text-button filter-workspace-clear" data-filter-workspace-clear>清除全部筛选</button>
-      <label class="filter-option-search">
-        <span class="sr-only">搜索筛选选项</span>
-        <input type="search" data-filter-option-search placeholder="搜索选项名称">
-      </label>`;
+      <div class="filter-panel__body">
+        <div class="active-filter-strip filter-workspace-active" data-filter-workspace-active></div>
+        <label class="filter-option-search">
+          <span class="sr-only">搜索筛选选项</span>
+          <input type="search" data-filter-option-search placeholder="搜索选项名称">
+        </label>
+        <p class="filter-option-message" role="status" hidden></p>
+      </div>
+      <div class="filter-panel__foot">
+        <button type="button" class="filter-apply-mobile button button--ink" data-filter-workspace-summary></button>
+      </div>`;
+    const body = panel.querySelector(".filter-panel__body");
 
     function refresh(clearAll = false) {
       if (!state.filterDraft) {
@@ -995,7 +1004,7 @@
         refresh();
         const next = panel.querySelector("[data-filter-workspace-active] button")
           || panel.querySelector("[data-filter-close]");
-        next?.focus({ preventScroll: true });
+        next?.focus();
       });
       active.append(button);
     }
@@ -1013,10 +1022,28 @@
     optionSearch.value = edit.filterOptionQuery;
     const applyOptionQuery = () => {
       const optionQuery = normalize(edit.filterOptionQuery);
-      panel.querySelectorAll("[data-filter-option]").forEach((option) => {
-        option.hidden = !option.dataset.filterOption.includes(optionQuery)
-          && !option.querySelector("input").checked;
-      });
+      // Keep a bottom-anchored sheet from moving the search field on each keystroke.
+      // The CSS max-height still follows changes to the available viewport.
+      if (!optionQuery || panel.hidden) panel.style.removeProperty("height");
+      else if (!panel.style.height) panel.style.height = `${panel.offsetHeight}px`;
+      let matched = false;
+      let keptSelection = false;
+      for (const section of body.querySelectorAll(".filter-group")) {
+        let visible = false;
+        for (const option of section.querySelectorAll("[data-filter-option]")) {
+          const match = option.dataset.filterOption.includes(optionQuery);
+          const checked = option.querySelector("input").checked;
+          matched ||= match;
+          keptSelection ||= checked;
+          option.hidden = !match && !checked;
+          visible ||= !option.hidden;
+        }
+        section.hidden = !visible;
+      }
+      const message = body.querySelector(".filter-option-message");
+      message.hidden = !optionQuery || matched;
+      message.textContent = message.hidden ? "" : keptSelection
+        ? "没有匹配的选项，仍显示已选项。" : "没有匹配的选项，试试其他关键词。";
     };
     optionSearch.addEventListener("input", () => {
       edit.filterOptionQuery = optionSearch.value;
@@ -1042,6 +1069,7 @@
         input.checked = selected;
         input.setAttribute("aria-label", shown);
         input.addEventListener("change", () => {
+          const top = option.getBoundingClientRect().top;
           filters[group] = input.checked
             ? [...filters[group], value]
             : filters[group].filter((item) => item !== value);
@@ -1049,7 +1077,15 @@
           const replacement = [...panel.querySelectorAll("[data-filter-group]")]
             .find((candidate) => candidate.dataset.filterGroup === group
               && candidate.dataset.filterValue === value);
-          (replacement || panel.querySelector("[data-filter-option-search]"))?.focus();
+          const row = replacement?.closest(".filter-option");
+          if (row && !row.hidden) {
+            // The selected strip can appear or disappear above the tapped row.
+            const scroller = panel.querySelector(".filter-panel__body");
+            scroller.scrollTop += row.getBoundingClientRect().top - top;
+            replacement.focus({ preventScroll: true });
+          } else {
+            panel.querySelector("[data-filter-option-search]").focus();
+          }
         });
         const countNode = document.createElement("span");
         countNode.className = "filter-option__count";
@@ -1057,16 +1093,14 @@
         option.append(input, document.createTextNode(shown), countNode);
         section.append(option);
       }
-      panel.append(section);
+      body.append(section);
     }
     applyOptionQuery();
-    const apply = document.createElement("button");
-    apply.type = "button";
-    apply.className = "filter-apply-mobile button button--ink";
+    body.scrollTop = scrollTop;
+    const apply = panel.querySelector("[data-filter-workspace-summary]");
     apply.textContent = label;
     if (state.filterDraft) apply.setAttribute("aria-label", `${label}，应用筛选并返回结果`);
     apply.addEventListener("click", () => onClose(true));
-    panel.append(apply);
     panel.querySelector("[data-filter-close]").addEventListener("click", () => onClose(false));
   }
 

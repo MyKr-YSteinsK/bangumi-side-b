@@ -1,5 +1,13 @@
 # Bangumi Side B 当前状态
 
+## Plan-95 · 筛选选项与底部操作
+
+2026-12-12 · 源码 0.11.12 · [Issue #23](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/23)。接续 Plan-94 的 `1265556`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48963158138)）。选项在标题与结果按钮之间独立滚动，手机保留取消与预览，桌面即时生效。搜索选项时保持输入框位置，隐藏空组并保留已选项。两引擎 36 组样本中，完整可见的选项均命中。见[对照数据](体验升级路线.md#改版复测)。
+
+面板专项 30 项、筛选与编辑等 85 项、路由与主题等 88 项、构建与版本 122 项、完整 PWA 84 项和发布冒烟 21 项通过。分组有重叠。使用本机隔离样本与浏览器自动化，未进行真机验收、真实同步或 Pages 发布。最终源码和 CI 见 Issue 回执。
+
+下一步处理详情封面失败。在保留预览图、原图返回 404 时，季度与档案仍可打开没有可用图片的大图弹窗。已在 Chromium 和 WebKit 回放，尚未修复。
+
 ## Plan-94 · 搜索与筛选恢复
 
 2026-12-12 · 源码 0.11.11 · [Issue #22](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/22)。接续 Plan-93 的 `9b4ac59`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48961303808)）。无匹配时可直接修改搜索或清除条件。长条件保留移除符号，完整文本继续用于编辑和匹配。键盘移除后可继续操作。见[对照数据](体验升级路线.md#改版复测)。

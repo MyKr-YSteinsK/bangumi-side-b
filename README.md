@@ -32,7 +32,7 @@ bgmb serve --port 8000
 ## 开发与接手
 
 - Codex 从根 [AGENTS.md](AGENTS.md) 恢复。开发环境、数据位置和验证命令见 [运行手册](docs/项目源文件/RUNBOOK.md)。
-- GPT 项目使用 [接手说明与源文件](docs/项目源文件/00-START_HERE.md)。当前基线和待决升级见 [当前状态](docs/项目源文件/CURRENT_STATE.md) 与 [升级路线与技术审查](docs/项目源文件/升级路线与技术审查.md)。
+- [Codex 接手说明](docs/项目源文件/00-START_HERE.md)列出[当前状态](docs/项目源文件/CURRENT_STATE.md)与[体验升级路线](docs/项目源文件/体验升级路线.md)。较大任务先以 GitHub Issue 发布 Plan，自动验证并记录交付结果后再推进下一轮。
 - [历史摘要](docs/archive/README.md) 汇总退役文档和主要历史证据。版本历史由 [CHANGELOG.md](CHANGELOG.md) 维护。
 
 MIT 许可证覆盖本仓库源码。Bangumi 数据、封面等第三方内容遵循其各自许可。 [LICENSE](LICENSE)

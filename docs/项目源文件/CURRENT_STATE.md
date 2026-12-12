@@ -1,10 +1,24 @@
 # Bangumi Side B 当前状态
 
+## Plan-82 体验评审与开发流程
+
+2026-12-12 从 `37cb01f2a1af0bbf5306e435f05a9b1ff82e8361`（0.10.3，main 与实际上游一致）接续。Pages 来源仍为 `d413753495992b4202290ddddd09a9153dfd209a`。本批更新规划与合同，产品代码未变。[Issue #10](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/10) · [体验升级路线](体验升级路线.md)
+
+Codex 负责规划、先发 Issue、实施、自动回归和源码交付。取消网页版 GPT 交接及人工测试阶段。两引擎在合成站点重现横屏工具挤压、取消筛选丢查询、范围键盘不可达及详情焦点滞留。先处理浏览排版，再按实际回归决定交互和动效分批。文档合同改验 Codex 的入口和交付边界。本机 455 项非浏览器测试、Ruff、Markdown 相对链接和锚点检查通过。
+
+## Plan-81 预检与范围变更
+
+[Issue #9](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/9) 已按范围变化停止人工阶段。0.10.3 合成站点与 0.9.0 已发布树的隔离回放使用 2026-07。Chromium 和 WebKit 的新装模拟、延迟和失败、同源 v1 到 v2 刷新并重新下载预检通过。断网重开页仅在 Chromium 验证，WebKit 断网证据限已打开页面。iPhone Safari、主屏幕新装和原安装升级均未执行。没有发布或真实同步。
+
+## 历史交付
+
+Plan-80 的补丁 `37cb01f` 已交付，[该提交的 CI](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/45624015727) 通过。下文按当时的范围记录，旧双端手册已由 D-027 取代。
+
 观察日为 2026-11-25。源码应用版本 `0.10.3`，处于 Production 维护。Plan-80 开始时，本机 `main`、配置上游和实际远端源码 HEAD 均为 `654725626bac6d7cdf4c0c0c61ddbf907717bf17`。观察到的生产 `gh-pages` 为 `d413753495992b4202290ddddd09a9153dfd209a`。[Plan-80 · Issue #8](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/8)
 
 ## Plan-80 项目规范与接手
 
-对照工作流资产仓库 `f50e2b1682af21842a730f20c8533cbc3372a72f` 的孵化器 01–06 和模型推荐正文，更新了仓库根接手、关键取舍、跨任务恢复和 GPT 项目版本同步。常规 Codex 维护可直接推进。影响弱网或 PWA 路线的候选先核对证据与授权。项目所有者按同一源码提交替换指令和附件，并用新对话核实生效。[运行手册](RUNBOOK.md#任务恢复与交接) · [同版同步清单](00-START_HERE.md#gpt-项目同步清单)
+对照工作流资产仓库 `f50e2b1682af21842a730f20c8533cbc3372a72f` 的孵化器 01–06 和模型推荐正文，更新了仓库根接手、关键取舍、跨任务恢复和 GPT 项目版本同步。常规 Codex 维护可直接推进。影响弱网或 PWA 路线的候选先核对证据与授权。项目所有者按同一源码提交替换指令和附件，并用新对话核实生效。[运行手册](RUNBOOK.md#任务恢复与交接) · [当时的同版清单](https://github.com/MyKr-YSteinsK/bangumi-side-b/blob/37cb01f/docs/项目源文件/00-START_HERE.md)
 
 两种接手路径用只读演练核对。Codex 从根入口恢复目标、实际版本、Issue 正文、权限和验证方法。GPT Project 从待同步指令和清单恢复同版资料。基线附件与新附件的观察日期及应用版本相同，演练用来源提交和 Plan-80 小节识别旧版。本机分支、用户改动、数据和生成物由 Codex 实查。项目设置由所有者同步。
 
@@ -191,4 +205,4 @@ Plan-73 的备份、状态提交和写锁继续生效。独立子进程的中断
 
 ## 续接
 
-维护从根 [AGENTS.md](../../AGENTS.md) 恢复。已接受的方向、取消范围与分批顺序见 [升级路线与技术审查](升级路线与技术审查.md)。准备 GPT 项目见 [接手说明](00-START_HERE.md)。
+维护从根 [AGENTS.md](../../AGENTS.md) 恢复。已接受的方向、取消范围与分批顺序见 [升级路线与技术审查](升级路线与技术审查.md)。Codex 开发见 [接手说明](00-START_HERE.md)。

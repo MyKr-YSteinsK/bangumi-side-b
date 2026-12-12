@@ -18,8 +18,8 @@
 | **D-012** 证据不足与事实冲突 | 日本性缺失按领域规则判断。当前指定的 `information-insufficient` 类可触发自动排除缓存。影响收录的事实冲突进入 REVIEW，由人工裁决。 |
 | **D-013** 仓库独立 | 延续独立仓库。若以后与外部工作流集成，先证明需求，再确定独立兼容的包或接口边界。 |
 | **D-014** 两类更新 | 由用户显式刷新应用壳。季度数据/包的更新维持校验和完整代际，自动维护限于用户已有下载范围。 |
-| **D-015** CI 风险分层 | 默认 Linux/Windows 非浏览器测试与 Chromium release smoke。根据影响选择手动深度 Chromium/WebKit 回归和必要真机验收。 |
-| **D-016** 正式源码交付 | 有 tracked 变更的获批准 Plan 在必要验证通过且源提交完成后普通推送一次，确认实际远端。已授权的 live 验证、review、audit 和回归在推送前完成。范围内无 tracked 改动时无需 commit/push。 |
+| **D-015** CI 风险分层 | 默认 Linux/Windows 非浏览器测试与 Chromium release smoke。界面变更按影响增加 Chromium/WebKit 自动回归。人工测试阶段按 D-027 取消。 |
+| **D-016** 正式源码交付 | 授权范围内的 Plan 有 tracked 变更时，在必要验证通过且源提交完成后普通推送一次到配置的上游，核对实际远端和对应 SHA 的三项 CI。已授权的 live 验证、review、audit 和回归在推送前完成。无 tracked 改动时无需 commit/push。 |
 | **D-017** 自然季度与 TV 窄例外 | Movie 归 canonical 首映日的自然季度。TV 在目标季度开始前 1–7 天首播时才可能例外。1–2 集短篇仍归自然季度。长篇需多周连续正片证据、明确目标季度信号且无结构化冲突。季度标签仅辅助。未决 `TV_QUARTER_BOUNDARY` 进入 REVIEW，不能触发自动排除。 |
 | **D-018** 判相关性再判日本性 | 有 canonical 媒体和日期时，先决定目标季度相关性，再判日本范围。精确地区证据支持兼容合拍，独立来源冲突保留。受可靠日期和低评分支配时记录 `outcome_dominated_low_rating`，保留原日本性证据。剩余人工日本性判断走独立 `bgmb classify` 和 `japanese-overrides.toml`。 |
 | **D-019** 自动排除生命周期 | `excluded_subject_ids` 是人工排除。`auto_excluded_subject_ids` 是可重评估的自动规则结果。主动刷新季度时，只有重新发现的作品才用 fresh canonical evidence 重评估。人工排除和仍影响收录的 REVIEW 继续有效。 |
@@ -27,8 +27,9 @@
 | **D-021** 特殊放映场所 | `platform=剧场版` 仍需通过场所门。`其他` 中精确值 `游乐设施电影`、`プラネタリウム上映作品` 硬拒绝；仅可人工确认的个案走人工排除。`法国` 是精确负向地区，`欧美` 保持宽泛。旧自动项被 fresh canonical 硬拒绝取代时移除并报告 `auto_reconciled`。 |
 | **D-022** 已验证季度优先可用 | 同源导航先保留用户选中的在线版本 pin。其余经过哈希验证且无 staging 的 `COMPLETE` 季度可先显示保存页面。后台按 `data_revision` 检查新数据，用户可显式查看验证后的在线版本。该动作不会把在线版本提升为离线 active 包，检查失败时旧包继续可用。 |
 | **D-023** 单作品低评分豁免 | `501729` 只豁免 `low_rating_count` 与 `outcome_dominated_low_rating`，继续遵守范围、REVIEW、人工排除和不足证据规则。是否收录以另行授权的真实验证为准。 |
-| **D-024** 现有项目按孵化器续接 | 有效文件集中在 `docs/项目源文件/`。日常 Codex Native 直接维护，GPT Project Main 负责探索、方案审查和经授权的正式 Issue 交接。保留版本、任务编号和历史证据入口。退役文档和过期派生物进入本机待清理区。接手时冻结升级候选；后续选择见 D-025。 |
+| **D-024** 现有项目按孵化器续接 | 有效文件集中在 `docs/项目源文件/`。保留版本、任务编号和历史证据入口。退役文档和过期派生物进入本机待清理区。升级方向见 D-025，原双端交接由 D-027 取代。 |
 | **D-025** 工程修复优先（2026-11-24） | 用户接受同步与准入、构建与发布验证、浏览体验、弱网与 PWA、测试维护五个方向。本批实施本机中断恢复与双写修复；其余按批细化。取消整个私人浏览工作区与维护工具方向，含收藏、观看进度、常用条件、维护面板、操作对比页、诊断中心、恢复向导、账户、云同步及服务端候选。取消 WEB、OVA、OAD 收录扩展。分批顺序见 [Plan-73 · Issue #1](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/1)，正式执行从经授权 Issue 交接。 |
 | **D-026** 公共资源跨代与离线协议 v2（2026-11-25） | Plan-76 R1 允许以一次性离线重建和重新下载换取简单的新版契约。CSS、主脚本和 PWA 脚本按真实 SHA-256 命名。保留季度使用上次可核验的页面、事实和依赖，健康季度可更新。v2 清单、worker 和浏览器缓存使用独立名称。旧缓存留给用户管理。SQLite schema 2、已校验封面与人工裁决保全。新版内部继续按 D-006、D-014、D-022 保证可验证的离线更新和故障回退。后续不兼容改动各按对应 Plan 决定。[授权与取舍](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/4) |
+| **D-027** Codex 独立开发与自动验收（2026-12-12） | Codex 负责评审、规划、实现、自动验证和交付。较大任务先发布 GitHub Issue，回读完整 Plan 后实施。项目资料与 Issue 分别记入证据，核对上游及同一提交的 CI 全绿后结案，再制定下一轮。取消人工测试阶段，保留事实人工裁决。自拟计划不得扩大授权。见 [Plan-82](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/10)。 |
 
-D-024 的现行接手入口由 Plan-80 更新。Codex 从仓库实际状态恢复，GPT Project 使用所有者明确指定的同版指令与附件。方向未定、证据冲突或返工代价高时先复用实际证据，再做能改变选择的低成本核验。日常维护沿用既有权限。[同步清单](00-START_HERE.md#gpt-项目同步清单) · [Plan-80](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/8)
+[Plan-80](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/8) 的双端同步流程已退役。按[接手说明](00-START_HERE.md)从仓库和 Issue 恢复。按[体验升级路线](体验升级路线.md)自主取舍视觉、交互和内部重构。真实 Bangumi 访问与 Pages 发布仍须用户分别明确授权。

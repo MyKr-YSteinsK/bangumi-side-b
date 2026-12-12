@@ -130,14 +130,14 @@ bgmb classify BGM_ID --clear
 媒体或继续播出事实；清除后若非日本裁决曾移除本地事实，需要再次 sync。对尚未在 SQLite 中
 的 BGM ID 执行 assign 可能联网导入该作品，classify 则要求作品已经存在本地 SQLite。
 
-推荐的 REVIEW 辅助流程是：
+处理 REVIEW 时保留人工裁决。
 
-1. 运行 `bgmb sync ...`，再运行 `bgmb review`；
-2. 将残留 REVIEW 输出复制给 ChatGPT，由操作者使用外部资料核实日本性、季度和范围事实；
-3. 只执行返回的明确 `bgmb classify ...`、`bgmb assign ...` 或人工排除命令；
+1. 用 `bgmb review` 读取现有待裁决项。需要重新同步时先取得真实 Bangumi 访问授权。
+2. 可由 Codex 在本地梳理证据与冲突，操作者核实日本性、季度和范围事实。
+3. 只按用户明确决定执行 `bgmb classify ...`、`bgmb assign ...` 或人工排除操作。导入未知作品仍须取得联网授权。
 4. 重新运行 `bgmb review` 和 `bgmb audit`，并在提交前检查配置 diff。
 
-ChatGPT 的研究是操作者辅助，不是运行时证据，也不会被同步程序自动写入事实。
+Codex 的建议仅供参考，无法替代正式事实证据。开发流程取消人工测试后，REVIEW 的决定权仍归用户。
 
 同步输出中的 `persisted REVIEW` 只指已经写入 SQLite 且带当前季度作用域的 REVIEW 行，
 因此它与 `bgmb review YEAR QUARTER_MONTH` 和 `bgmb audit` 的待裁决季度保持一致。无季度作用域的

@@ -10,7 +10,7 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_recovery_and_project_upload_sources_are_reachable() -> None:
+def test_codex_handoff_and_issue_template_are_reachable() -> None:
     agents = _read(ROOT / "AGENTS.md")
     start = _read(PROJECT / "00-START_HERE.md")
     instructions = _read(PROJECT / "PROJECT_INSTRUCTIONS.md")
@@ -23,9 +23,34 @@ def test_recovery_and_project_upload_sources_are_reachable() -> None:
         assert name in instructions
 
     assert "(PROJECT_INSTRUCTIONS.md)" in start
-    assert len(instructions.encode("utf-16-le")) // 2 <= 8000
+    assert "(体验升级路线.md)" in start
+    assert "(docs/项目源文件/体验升级路线.md)" in agents
     assert "(docs/项目源文件/00-START_HERE.md)" in readme
     assert "/docs/delete/" in _read(ROOT / ".gitignore")
+
+
+def test_codex_plans_keep_publication_and_acceptance_boundaries() -> None:
+    agents = _read(ROOT / "AGENTS.md")
+    template = _read(PROJECT / "PROJECT_INSTRUCTIONS.md")
+    runbook = _read(PROJECT / "RUNBOOK.md")
+    for contract in (agents, template, runbook):
+        for required in (
+            "先发布 GitHub Issue",
+            "回读",
+            "下一轮",
+            "Linux、Windows、Chromium CI",
+            "WebKit",
+            "人工测试",
+        ):
+            assert required in contract
+        assert "GPT Project Main" not in contract
+        assert "GPT 项目同步清单" not in contract
+    assert "自拟 Plan 不扩大用户授权" in agents
+    assert "取消人工测试阶段" in agents
+    assert "保留事实人工裁决" in agents
+    assert "未通过不结案" in agents
+    assert "## Issue 模板" in template
+    assert "ChatGPT" not in _read(ROOT / "docs" / "USER_GUIDE.md")
 
 
 def test_current_docs_preserve_mobile_and_offline_browsing() -> None:
@@ -104,7 +129,7 @@ def test_decisions_distinguish_evidence_gaps_from_human_review() -> None:
         "重新发现",
     ):
         assert required in decisions
-    for number in range(1, 24):
+    for number in range(1, 28):
         assert f"**D-{number:03d}**" in decisions
 
 

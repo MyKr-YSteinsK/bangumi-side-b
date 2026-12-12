@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import threading
-import time
 
 import pytest
 
@@ -94,7 +93,19 @@ def test_safe_output_truncates_and_omits_urls_and_absolute_paths() -> None:
 
 
 def test_heartbeat_starts_for_an_activity_and_stops_on_close() -> None:
-    stream = _Stream(tty=False)
+    heartbeat_written = threading.Event()
+
+    class HeartbeatStream(_Stream):
+        writer: threading.Thread | None = None
+
+        def write(self, text: str, /) -> int:
+            count = super().write(text)
+            if "仍在运行" in text:
+                self.writer = threading.current_thread()
+                heartbeat_written.set()
+            return count
+
+    stream = HeartbeatStream(tty=False)
     reporter = ConsoleProgressReporter(
         "sync", stream=stream, heartbeat_interval_seconds=0.01
     )
@@ -102,11 +113,13 @@ def test_heartbeat_starts_for_an_activity_and_stops_on_close() -> None:
         with reporter.activity(
             message="等待 Bangumi API", entity_type="subject", entity_id=1
         ):
-            time.sleep(0.03)
-    output = stream.getvalue()
-    time.sleep(0.02)
+            assert heartbeat_written.wait(timeout=2), "no heartbeat during activity"
 
-    assert "仍在运行" in output
+    output = stream.getvalue()
+    assert "仍在运行｜等待 Bangumi API" in output
+    assert stream.writer is not None and not stream.writer.is_alive()
+
+    reporter.stage(message="关闭后不应输出")
     assert stream.getvalue() == output
 
 

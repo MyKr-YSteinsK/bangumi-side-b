@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-84 · 手机面板与切季连续性
+
+2026-12-12 · 源码 0.11.1 · [Issue #12](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/12)。接续 Plan-83 的 `d2a3ff6`（[CI](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48928623343) 首次 Windows 心跳测试超时，重跑失败作业后三项通过）。进度测试改用写入事件，保留关闭后不输出的验证，生产同步逻辑未变。
+
+季度和档案共用手机工作区管理。详情和筛选接管键盘，退出、旋转至宽屏后释放背景。季度资料晚到不再重播首屏入场，跟随系统、浅色和深色继续可用。旧脚本复现 18 项手机焦点问题和 4 项晚到重播问题。修复后双引擎手机焦点 20 项、慢加载 8 项、完整 PWA 81 项和 Chromium 冒烟 21 项通过。整理脚本前已启动的相关用例用最终脚本补跑 91 项通过，各组有重叠。自动验证使用隔离输入和浏览器模拟，未做真机测试、真实同步或 Pages 发布。详见[复测](体验升级路线.md#改版复测)、[运行手册](RUNBOOK.md)与 Issue 交付记录。
+
 ## Plan-83 R1 · 双主题与浏览重设计
 
 2026-12-12 · 源码 0.11.0 · [Issue #11](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/11)。接续 Plan-82 的 `c2fa3fc`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48924906670)）。设置提供跟随系统、浅色和深色。更新中文导航、季节插画、卡片与列表、档案范围、工具栏和设置。手机筛选取消保留搜索词，范围切换支持方向键与确认。未更改数据范围、缓存协议和发布流程。

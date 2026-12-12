@@ -542,6 +542,7 @@
   }
 
   const QUARTER_MOTION_KEY = "bsb-quarter-motion";
+  const MAX_QUARTER_ENTRANCES = 10;
 
   function quarterFromHref(link) {
     try {
@@ -586,27 +587,34 @@
     }
   }
 
-  function playQuarterArrival(root) {
+  function playQuarterArrival(root, initialRows = null) {
     let token;
     try {
-      token = JSON.parse(sessionStorage.getItem(QUARTER_MOTION_KEY) || "null");
+      const stored = sessionStorage.getItem(QUARTER_MOTION_KEY);
       sessionStorage.removeItem(QUARTER_MOTION_KEY);
+      token = JSON.parse(stored || "null");
     } catch {
-      return false;
+      // A direct visit can still use the static rows when storage is blocked.
     }
     const tokenAge = Date.now() - Number(token?.timestamp);
-    if (!token || token.to !== root?.dataset.quarter
-      || !Number.isFinite(tokenAge) || tokenAge < 0 || tokenAge > 10000) return false;
+    const switching = token && token.to === root?.dataset.quarter
+      && Number.isFinite(tokenAge) && tokenAge >= 0 && tokenAge <= 10000;
+    if (!switching && !initialRows) return false;
     if (prefersReducedMotion()) return true;
-    const sign = token.direction === "next" ? 1 : -1;
-    visibleResultNodes(root).slice(0, MAX_RESULT_ENTRANCES).forEach((row, index) => {
+    if (initialRows) {
+      // Static TV cards are already readable. renderRows replaces this small
+      // initial group with the actual filtered groups when the data arrives.
+      const first = initialRows.slice(0, MAX_QUARTER_ENTRANCES);
+      setResultMotionGroups(root, [first.filter((row) => row.dataset.media === "tv")]);
+    }
+    const offset = switching
+      ? `translateX(${token.direction === "next" ? 10 : -10}px)`
+      : "translateY(6px)";
+    visibleResultNodes(root).slice(0, MAX_QUARTER_ENTRANCES).forEach((row, index) => {
       animateResultNode(
         row,
-        [
-          { opacity: 0, transform: `translateX(${sign * 12}px)` },
-          { opacity: 1, transform: "translateX(0)" },
-        ],
-        170 + index * 14,
+        [{ transform: offset }, { transform: "translate(0, 0)" }],
+        160 + index * 10,
       );
     });
     return true;
@@ -847,6 +855,9 @@
         if (item.type === "query") edit.query = "";
         else filters[item.type] = filters[item.type].filter((value) => value !== item.value);
         refresh();
+        const next = panel.querySelector("[data-filter-workspace-active] button")
+          || panel.querySelector("[data-filter-close]");
+        next?.focus({ preventScroll: true });
       });
       active.append(button);
     }
@@ -857,6 +868,7 @@
       edit.filterOptionQuery = "";
       edit.filters = { sources: [], tags: [], sections: [] };
       refresh(true);
+      panel.querySelector("[data-filter-close]")?.focus({ preventScroll: true });
     });
 
     const optionSearch = panel.querySelector("[data-filter-option-search]");
@@ -1354,8 +1366,7 @@
       || window.matchMedia?.("(display-mode: standalone)").matches === true;
   }
 
-  function bind({ root, panel, surface = panel, onComplete }) {
-    if (!root || !panel) return () => {};
+  function bindDetailGesture({ root, panel, surface, onComplete }) {
     let pointerId = null;
     let startX = 0;
     let startY = 0;
@@ -1429,7 +1440,7 @@
       onComplete?.();
     };
     const onPointerDown = (event) => {
-      if (!isStandalone() || panel.hidden || pointerId !== null
+      if (!isStandalone() || window.innerWidth >= 768 || panel.hidden || pointerId !== null
         || (gestureState === "possible-drag" || gestureState === "dragging")
         || event.isPrimary === false) return;
       const edge = 32 + (parseFloat(getComputedStyle(document.documentElement)
@@ -1482,22 +1493,112 @@
     panel.addEventListener("pointerup", onPointerUp);
     panel.addEventListener("pointercancel", cancel);
     setState("idle");
-    const cleanup = () => {
-      panel.removeEventListener("pointerdown", onPointerDown);
-      panel.removeEventListener("pointermove", onPointerMove);
-      panel.removeEventListener("pointerup", onPointerUp);
-      panel.removeEventListener("pointercancel", cancel);
-      releasePointer();
-      resetTransform();
-      unlockGesture();
-      unlockBackground();
-    };
-    cleanup.lockBackground = lockBackground;
-    cleanup.unlockBackground = unlockBackground;
-    return cleanup;
+    return { cancel, lockBackground, unlockBackground };
   }
 
-  window.BsbDetailGesture = Object.freeze({ bind, isStandalone });
+  // Both pages share the same workspace. Only its phone layout is modal.
+  function createWorkspace(root, state, closeDetail, closeFilter, renderFilter) {
+    const surface = root.querySelector("[data-workspace]");
+    const master = root.querySelector(".master-pane");
+    const toggle = root.querySelector("[data-filter-toggle]");
+    const panels = {
+      detail: surface.querySelector("[data-detail-panel]"),
+      filter: surface.querySelector("[data-filter-panel]"),
+      scope: surface.querySelector("[data-scope-panel]"),
+    };
+    const gesture = bindDetailGesture({ root, panel: panels.detail, surface, onComplete: closeDetail });
+    const mobile = window.matchMedia("(max-width: 767px)");
+    let modal = null;
+    const background = new Set();
+
+    function isolateBackground() {
+      // Only touch siblings along the workspace path. The card list remains
+      // mounted during a swipe, and a nested native dialog stays independent.
+      for (let child = surface; child !== document.body; child = child.parentElement) {
+        for (const node of child.parentElement.children) {
+          if (node === child || node === master || node.inert || node.matches("script, dialog")) continue;
+          node.inert = true;
+          background.add(node);
+        }
+      }
+    }
+
+    function syncModal(suppressFocus = false) {
+      const panel = panels[state.workspaceMode];
+      const next = mobile.matches && panel !== panels.scope && !panel.inert ? panel : null;
+      if (next === modal) return;
+      if (modal) {
+        modal.removeAttribute("role");
+        modal.removeAttribute("aria-modal");
+        modal.removeAttribute("aria-label");
+        for (const node of background) node.inert = false;
+        background.clear();
+        gesture.cancel();
+        gesture.unlockBackground();
+      }
+      modal = next;
+      // The archive loader independently owns the busy/unavailable state.
+      master.inert = panels.detail.inert || Boolean(modal);
+      if (!modal) return;
+      if (modal === panels.detail) state.listScrollTop = window.scrollY;
+      if (modal === panels.filter && !state.filterDraft) {
+        window.BsbArchive.beginFilterDraft(state);
+        renderFilter();
+      }
+      isolateBackground();
+      gesture.lockBackground();
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-label", modal === panels.detail ? "作品详情" : "筛选资料");
+      if (!suppressFocus) {
+        modal.querySelector("[data-detail-close], [data-filter-close]")?.focus({ preventScroll: true });
+      }
+    }
+
+    function renderVisibility(suppressFocus = false) {
+      const mode = state.workspaceMode;
+      for (const [name, panel] of Object.entries(panels)) {
+        const hidden = name !== mode;
+        if (panel.hidden !== hidden) panel.hidden = hidden;
+      }
+      if (root.dataset.workspaceMode !== mode) root.dataset.workspaceMode = mode;
+      const expanded = String(mode === "filter");
+      if (toggle.getAttribute("aria-expanded") !== expanded) toggle.setAttribute("aria-expanded", expanded);
+      syncModal(suppressFocus);
+    }
+
+    function setAvailable(available) {
+      panels.detail.inert = !available;
+      panels.filter.inert = !available;
+      master.inert = !available || Boolean(modal);
+      if (!available) syncModal();
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (!modal || event.isComposing || event.defaultPrevented || event.altKey || event.metaKey
+        || event.ctrlKey || document.querySelector("dialog[open]")) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (modal === panels.detail) closeDetail();
+        else closeFilter();
+      } else if (event.key === "Tab") {
+        // Re-read on Tab: a loading detail or an edited draft changes its controls.
+        const stops = [...modal.querySelectorAll("button:enabled, input:enabled, a[href]")]
+          .filter((node) => node.tabIndex >= 0 && node.getClientRects().length);
+        if (!stops.length) return;
+        const current = stops.indexOf(document.activeElement);
+        const next = current < 0 ? (event.shiftKey ? stops.length - 1 : 0)
+          : (current + (event.shiftKey ? -1 : 1) + stops.length) % stops.length;
+        event.preventDefault();
+        stops[next].focus();
+      }
+    });
+
+    mobile.addEventListener("change", () => syncModal());
+    return { renderVisibility, setAvailable };
+  }
+
+  window.BsbWorkspace = Object.freeze({ create: createWorkspace });
 })();
 
 (() => {
@@ -1528,8 +1629,10 @@
   let loadError = false;
   let pageSizeControl = null;
   let detailHistoryEntry = false;
-  let detailGesture = null;
-  let entrancePlayed = false;
+  const workspace = window.BsbWorkspace.create(
+    quarterRoot, state, () => closeDetail(state.selectedOccurrence),
+    closeFilterAndRestoreFocus, renderFilterPanel,
+  );
   let pagerSignature = "";
   let searchComposing = false;
   let pendingPopstateHashchange = null;
@@ -1622,24 +1725,6 @@
     const expanded = String(selected && !row.hidden);
     if (button?.getAttribute("aria-expanded") !== expanded) {
       button?.setAttribute("aria-expanded", expanded);
-    }
-  }
-
-  function renderWorkspaceVisibility() {
-    for (const [panel, visible] of [
-      [detailPanel, state.workspaceMode === "detail"],
-      [scopePanel, state.workspaceMode === "scope"],
-      [filterPanel, state.workspaceMode === "filter"],
-    ]) {
-      if (panel && panel.hidden === visible) panel.hidden = !visible;
-    }
-    if (quarterRoot.dataset.workspaceMode !== state.workspaceMode) {
-      quarterRoot.dataset.workspaceMode = state.workspaceMode;
-    }
-    const filterButton = quarterRoot.querySelector("[data-filter-toggle]");
-    const expanded = String(state.workspaceMode === "filter");
-    if (filterButton?.getAttribute("aria-expanded") !== expanded) {
-      filterButton?.setAttribute("aria-expanded", expanded);
     }
   }
 
@@ -1838,7 +1923,7 @@
     }
   }
 
-  function render() {
+  function render({ suppressFocus = false } = {}) {
     if (loadError) return;
     quarterRoot.dataset.viewMode = state.viewMode;
     const result = archive.applyPipeline(records, state);
@@ -1847,7 +1932,7 @@
     renderScope(result);
     renderActiveFilters();
     renderPager(result);
-    renderWorkspaceVisibility();
+    workspace.renderVisibility(suppressFocus);
     const sortButton = quarterRoot.querySelector("[data-sort-toggle]");
     if (sortButton) sortButton.textContent = archive.SORTS[state.sort];
     quarterRoot.querySelectorAll("[data-media-mode]").forEach((button) => {
@@ -1876,7 +1961,7 @@
     renderScopeSummary(result);
     updateQueryFilterChip();
     renderPager(result);
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
   }
 
   function filterCount() {
@@ -1895,12 +1980,11 @@
     if (!isMobileFilter() || state.workspaceMode !== "filter") return false;
     discardFilterDraft();
     state.workspaceMode = "scope";
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
     return true;
   }
 
   function clearSelection(removeHash = false) {
-    detailGesture?.unlockBackground?.();
     detailHistoryEntry = false;
     state.selectedSubjectId = null;
     state.selectedOccurrence = null;
@@ -1940,7 +2024,7 @@
       }
       render();
     });
-    quarterRoot.querySelector("[data-filter-toggle]")?.focus();
+    quarterRoot.querySelector("[data-filter-toggle]")?.focus({ preventScroll: true });
     restoreListScroll();
   }
 
@@ -1975,12 +2059,8 @@
       <p class="detail-footer"><a class="text-link" href="${esc(record.bangumi_url || ("https://" + "bgm.tv/subject/" + record.id))}" target="_blank" rel="noreferrer">在 Bangumi 查看 ↗</a></p>`;
   }
 
-  function selectRecord(record, replace = false, writeHistory = true) {
+  function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
     if (!record) return;
-    if (window.innerWidth < 768 && state.workspaceMode !== "detail") {
-      state.listScrollTop = window.scrollY;
-      detailGesture?.lockBackground?.();
-    }
     const hadSelection = state.selectedOccurrence !== null;
     const previousSelection = state.selectedOccurrence;
     const nextDetailHistoryEntry = hadSelection
@@ -2006,13 +2086,13 @@
       detailPanel.scrollTop = 0;
     }
     if (replace) {
-      render();
+      render({ suppressFocus });
     } else {
       if (previousSelection && previousSelection !== record.key) {
         updateRowSelection(previousSelection, false);
       }
       updateRowSelection(record.key, true);
-      renderWorkspaceVisibility();
+      workspace.renderVisibility();
     }
   }
 
@@ -2023,7 +2103,7 @@
       detailHistoryEntry = false;
       clearSelection(false);
       if (previousSelection) updateRowSelection(previousSelection, false);
-      renderWorkspaceVisibility();
+      workspace.renderVisibility();
       focusRecordTrigger(recordKey);
       restoreListScroll();
       window.history.back();
@@ -2031,18 +2111,9 @@
     }
     clearSelection(true);
     if (previousSelection) updateRowSelection(previousSelection, false);
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
     focusRecordTrigger(recordKey);
     restoreListScroll();
-  }
-
-  function bindDetailGesture() {
-    detailGesture = window.BsbDetailGesture?.bind({
-      root: quarterRoot,
-      panel: detailPanel,
-      surface: quarterRoot.querySelector(".workspace"),
-      onComplete: () => closeDetail(state.selectedOccurrence),
-    }) || null;
   }
 
   function openLightbox(record) {
@@ -2067,7 +2138,7 @@
         const previousKey = state.selectedOccurrence;
         clearSelection(false);
         updateRowSelection(previousKey, false);
-        renderWorkspaceVisibility();
+        workspace.renderVisibility();
         if (!suppressFocusAndScroll) {
           focusRecordTrigger(previousKey);
           restoreListScroll();
@@ -2084,7 +2155,7 @@
         const previousKey = state.selectedOccurrence;
         clearSelection(false);
         if (previousKey) updateRowSelection(previousKey, false);
-        renderWorkspaceVisibility();
+        workspace.renderVisibility();
       } else {
         setHash(null, true);
       }
@@ -2095,7 +2166,9 @@
     const result = archive.applyPipeline(records, state);
     const index = result.all.findIndex((record) => record.key === candidate.key);
     if (index >= 0) state.page = Math.floor(index / state.pageSize) + 1;
-    selectRecord(candidate, true, !preserveHistory);
+    selectRecord(candidate, {
+      replace: true, writeHistory: !preserveHistory, suppressFocus: suppressFocusAndScroll,
+    });
   }
 
   function bindControls() {
@@ -2257,7 +2330,6 @@
       pendingPopstateHashchange = null;
       openHash();
     });
-    bindDetailGesture();
   }
 
   function renderFilterPanel() {
@@ -2287,12 +2359,6 @@
       renderFilterPanel();
       render();
       archive.releaseBrowsePrepaint(quarterRoot, state.viewMode);
-      if (!entrancePlayed) {
-        entrancePlayed = true;
-        if (!archive.playQuarterArrival(quarterRoot)) {
-          archive.playEntranceStagger(quarterRoot);
-        }
-      }
       openHash();
     } catch {
       loadError = true;
@@ -2300,7 +2366,10 @@
     }
   }
 
-  load();
+  // Start the request first, then move the static cards only once. The JSON
+  // response must never restart the entrance while someone is reading.
+  void load();
+  archive.playQuarterArrival(quarterRoot, rows);
 })();
 
 (() => {
@@ -2363,7 +2432,10 @@
   let pageSizeControl = null;
   let pageSizeUrlExplicit = false;
   let detailHistoryEntry = false;
-  let detailGesture = null;
+  const workspace = window.BsbWorkspace.create(
+    root, state, closeDetail,
+    closeFilterAndRestoreFocus, renderFilterPanel,
+  );
   let entrancePlayed = false;
   let pagerSignature = "";
   let searchComposing = false;
@@ -2625,10 +2697,8 @@
     const loaded = activeScopeMatchesRecords() && !(state.scope.kind === "local" && localIssue);
     const busy = !failed && (pending || (!index && state.scope.kind !== "local"));
     const masterPane = root.querySelector(".master-pane");
-    if (masterPane) masterPane.inert = !loaded;
+    workspace.setAvailable(loaded);
     if (masterPane) masterPane.setAttribute("aria-busy", String(busy));
-    if (selectors.detailPanel) selectors.detailPanel.inert = !loaded;
-    if (selectors.filterPanel) selectors.filterPanel.inert = !loaded;
     root.setAttribute("aria-busy", String(busy));
     selectors.browser?.setAttribute("aria-busy", String(busy));
     if (selectors.scopeLabel) {
@@ -3314,26 +3384,7 @@
     if (summaryNode.textContent !== text) summaryNode.textContent = text;
   }
 
-  function renderWorkspaceVisibility() {
-    for (const [panel, visible] of [
-      [selectors.detailPanel, state.workspaceMode === "detail"],
-      [selectors.scopePanel, state.workspaceMode === "scope"],
-      [selectors.filterPanel, state.workspaceMode === "filter"],
-    ]) {
-      if (panel && panel.hidden === visible) panel.hidden = !visible;
-    }
-    if (root.dataset.workspaceMode !== state.workspaceMode) {
-      root.dataset.workspaceMode = state.workspaceMode;
-    }
-    const filterButton = root.querySelector("[data-filter-toggle]");
-    const expanded = String(state.workspaceMode === "filter");
-    if (filterButton?.getAttribute("aria-expanded") !== expanded) {
-      filterButton?.setAttribute("aria-expanded", expanded);
-    }
-  }
-
   function clearSelection(removeHash = false) {
-    detailGesture?.unlockBackground?.();
     detailHistoryEntry = false;
     detailRequest += 1;
     state.selectedSubjectId = null;
@@ -3489,7 +3540,7 @@
     selectors.activeFilters.hidden = selectors.activeFilters.childElementCount === 0;
   }
 
-  function render() {
+  function render({ suppressFocus = false } = {}) {
     if (!activeScopeMatchesRecords()) return;
     root.dataset.viewMode = state.viewMode;
     const result = archive.applyPipeline(records, state);
@@ -3498,7 +3549,7 @@
     renderScope(result);
     renderActiveFilters();
     renderPager(result);
-    renderWorkspaceVisibility();
+    workspace.renderVisibility(suppressFocus);
     const sortButton = root.querySelector("[data-sort-toggle]");
     if (sortButton) sortButton.textContent = archive.SORTS[state.sort];
     root.querySelectorAll("[data-media-mode]").forEach((button) => {
@@ -3529,7 +3580,7 @@
     renderScopeSummary(result);
     updateQueryFilterChip();
     renderPager(result);
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
     writeArchiveUrl({ replace: true });
   }
 
@@ -3545,7 +3596,7 @@
     if (window.innerWidth >= 768 || state.workspaceMode !== "filter") return false;
     discardFilterDraft();
     state.workspaceMode = "scope";
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
     return true;
   }
 
@@ -3563,7 +3614,7 @@
       render();
       if (committed) writeArchiveUrl();
     });
-    root.querySelector("[data-filter-toggle]")?.focus();
+    root.querySelector("[data-filter-toggle]")?.focus({ preventScroll: true });
     restoreListScroll();
   }
 
@@ -3631,16 +3682,12 @@
     dialog.showModal();
   }
 
-  function selectRecord(record, replace = false, writeHistory = true) {
+  function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
     if (
       !record
       || !activeScopeMatchesRecords()
       || !recordByKey.has(record.key)
     ) return;
-    if (window.innerWidth < 768 && state.workspaceMode !== "detail") {
-      state.listScrollTop = window.scrollY;
-      detailGesture?.lockBackground?.();
-    }
     const request = ++detailRequest;
     const hadSelection = state.selectedOccurrence !== null;
     const previousSelection = state.selectedOccurrence;
@@ -3662,13 +3709,13 @@
     renderDetailPanel("DETAIL", '<p class="loading-state">正在读取季度详情…</p>');
     if (selectors.detailPanel) selectors.detailPanel.scrollTop = 0;
     if (replace) {
-      render();
+      render({ suppressFocus });
     } else {
       if (previousSelection && previousSelection !== record.key) {
         updateRowSelection(previousSelection, false);
       }
       updateRowSelection(record.key, true);
-      renderWorkspaceVisibility();
+      workspace.renderVisibility();
     }
     void populateSelectedDetail(record, request);
   }
@@ -3698,30 +3745,22 @@
     const previousSelection = state.selectedOccurrence;
     clearSelection(!goBack);
     if (previousSelection) updateRowSelection(previousSelection, false);
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
     if (previousSelection) focusRecordTrigger(previousSelection);
+    else if (window.innerWidth < 768) selectors.search?.focus({ preventScroll: true });
     restoreListScroll();
     if (goBack) window.history.back();
-  }
-
-  function bindDetailGesture() {
-    detailGesture = window.BsbDetailGesture?.bind({
-      root,
-      panel: selectors.detailPanel,
-      surface: selectors.detailPanel?.closest(".workspace"),
-      onComplete: closeDetail,
-    }) || null;
   }
 
   function openHash({ suppressFocusAndScroll = false, preserveHistory = false } = {}) {
     if (!activeScopeMatchesRecords()) return;
     const { subjectId, occurrence } = decodeArchiveDetail(new URL(window.location.href));
     if (subjectId === null) {
-      if (state.selectedOccurrence !== null) {
+      if (state.selectedSubjectId !== null) {
         const previousKey = state.selectedOccurrence;
         clearSelection(false);
         updateRowSelection(previousKey, false);
-        renderWorkspaceVisibility();
+        workspace.renderVisibility();
         if (!suppressFocusAndScroll) focusRecordTrigger(previousKey);
       }
       if (!suppressFocusAndScroll) restoreListScroll();
@@ -3735,7 +3774,7 @@
         && record.appearance === requestedAppearance)
       : null;
     if (occurrence && !exactRecord) {
-      showUnavailableArchiveOccurrence(subjectId, occurrence);
+      showUnavailableArchiveOccurrence(subjectId, occurrence, suppressFocusAndScroll);
       return;
     }
     const historyKey = state.scope.kind === "local"
@@ -3750,7 +3789,7 @@
         const previousKey = state.selectedOccurrence;
         clearSelection(false);
         if (previousKey) updateRowSelection(previousKey, false);
-        renderWorkspaceVisibility();
+        workspace.renderVisibility();
       } else {
         writeArchiveUrl({ replace: true });
       }
@@ -3761,10 +3800,12 @@
     const result = archive.applyPipeline(records, state);
     const position = result.all.findIndex((record) => record.key === candidate.key);
     if (position >= 0) state.page = Math.floor(position / state.pageSize) + 1;
-    selectRecord(candidate, true, !preserveHistory);
+    selectRecord(candidate, {
+      replace: true, writeHistory: !preserveHistory, suppressFocus: suppressFocusAndScroll,
+    });
   }
 
-  function showUnavailableArchiveOccurrence(subjectId, occurrence) {
+  function showUnavailableArchiveOccurrence(subjectId, occurrence, suppressFocus) {
     const quarter = occurrence.slice(0, 7);
     const previousSelection = state.selectedOccurrence;
     clearSelection(false);
@@ -3772,7 +3813,6 @@
     state.selectedSubjectId = subjectId;
     state.workspaceMode = "detail";
     detailHistoryEntry = window.history.state?.bsbDetailEntry === true;
-    detailGesture?.lockBackground?.();
     const localMessage = state.scope.kind === "local"
       ? localIssue
         ? `${localIssue} 本机未能提供 ${quarter} 的已验证记录。`
@@ -3784,14 +3824,14 @@
       state.selectedSubjectId = null;
       detailHistoryEntry = false;
       state.workspaceMode = "scope";
-      renderWorkspaceVisibility();
+      workspace.renderVisibility();
       return;
     }
     renderDetailPanel(
       `APPEARANCE / ${esc(occurrence)}`,
       `<h2>播出记录当前不可用</h2><p class="detail-summary">${esc(localMessage)} 查询条件只恢复浏览意图，不会补造或从其他季度替代。</p>`,
     );
-    renderWorkspaceVisibility();
+    workspace.renderVisibility(suppressFocus);
   }
 
   function renderFilterPanel() {
@@ -3972,7 +4012,6 @@
       void openHash();
     });
     window.addEventListener("resize", () => render());
-    bindDetailGesture();
   }
 
   function setScopeRecords(scope, { records: nextRecords, coverage = null, issue = "" }) {
@@ -4015,7 +4054,7 @@
     applyScope(kind, normalized);
     if (push) writeArchiveUrl();
     updateScopeAvailability();
-    renderWorkspaceVisibility();
+    workspace.renderVisibility();
     if (kind === "local") {
       if (selectors.summary) selectors.summary.textContent = "正在校验本机已下载的季度资料…";
       if (selectors.localStatus) selectors.localStatus.textContent = "正在校验本机已下载的季度资料…";

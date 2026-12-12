@@ -3753,13 +3753,17 @@ def test_settings_progress_keeps_selector_identity_focus_and_skips_storage_refre
         """
     )
     page = context.new_page()
-    page.goto(f"{pwa_server}/settings/index.html")
-    page.wait_for_function(
-        "document.querySelector('[data-queue-kind] .select-trigger') !== null"
-    )
-    selector = page.locator("[data-settings-selector]")
-    selector.evaluate("node => { node.dataset.identityMarker = 'stable'; }")
+    # This checks progress updates, so finish registration before showing
+    # the selector. Startup capability changes also refresh the selector.
+    pending = []
+    page.route("**/data/archive-index.json", lambda route: pending.append(route))
+    with page.expect_request("**/data/archive-index.json"):
+        page.goto(f"{pwa_server}/settings/index.html")
+    _wait_for_pwa_startup_queue_quiescent(page)
+    pending[0].continue_()
+    page.locator("[data-start-queue]:enabled").wait_for()
     trigger = page.locator("[data-queue-kind] .select-trigger")
+    trigger.evaluate("node => { node.dataset.identityMarker = 'stable'; }")
     trigger.press("Enter")
     assert page.locator('[data-queue-kind] [role="listbox"]').is_visible()
     estimate_calls = page.evaluate("window.__estimateCalls")
@@ -3787,7 +3791,8 @@ def test_settings_progress_keeps_selector_identity_focus_and_skips_storage_refre
     page.wait_for_function(
         "document.querySelector('[data-queue-progress]')?.textContent.includes('30%')"
     )
-    assert selector.get_attribute("data-identity-marker") == "stable"
+    assert trigger.get_attribute("data-identity-marker") == "stable"
+    assert trigger.evaluate("node => document.activeElement === node")
     assert page.locator('[data-queue-kind] [role="listbox"]').is_visible()
     assert page.evaluate("window.__estimateCalls") == estimate_calls
     context.close()
@@ -5377,6 +5382,32 @@ def test_archive_local_scope_skips_unverified_quarter_and_keeps_healthy_one(
         for url in requests[request_start:]
     )
     context.close()
+
+
+def test_verified_local_scope_after_online_index_failure(
+    chromium: Browser,
+    local_search_pwa_server: str,
+) -> None:
+    context = chromium.new_context(viewport={"width": 393, "height": 852})
+    context.set_default_timeout(12000)
+    try:
+        page = context.new_page()
+        _download_quarters_for_local_archive(page, local_search_pwa_server)
+        _remove_archive_runtime_data(page)
+        context.set_offline(True)
+        page.goto(f"{local_search_pwa_server}/archive/index.html?year=2026")
+        page.locator("[data-archive-retry]").wait_for(state="visible")
+        requests: list[str] = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.locator('[data-scope-choice="local"]').click()
+        _wait_for_element_text(page, "[data-local-status]", "本机覆盖 2 个季度")
+        assert page.locator("[data-archive-retry]").is_hidden()
+        page.locator("[data-search]").fill("Active Snapshot 101")
+        page.locator('[data-subject-id="101"] [data-open-subject]').click()
+        _wait_for_element_text(page, "[data-detail-panel]", "Active Snapshot 101")
+        assert not any("/data/" in url for url in requests)
+    finally:
+        context.close()
 
 
 def test_archive_local_scope_explains_empty_and_unsupported_states(

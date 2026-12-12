@@ -181,6 +181,32 @@
     return records;
   }
 
+  // The start page and the archive only use quarters listed by this site.
+  async function fetchArchiveIndex(url) {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (!response.ok) throw new Error("archive index unavailable");
+    const value = await response.json();
+    const { years, quarters, latest_quarter: latest } = value;
+    const labels = new Set();
+    const listedYears = new Set();
+    if (!Array.isArray(quarters) || !Array.isArray(years)) throw new Error("invalid archive index");
+    for (const item of quarters) {
+      const label = item?.quarter;
+      if (typeof label !== "string" || !/^\d{4}-(01|04|07|10)$/.test(label)
+        || item.year !== Number(label.slice(0, 4)) || labels.has(label)) {
+        throw new Error("invalid quarter entry");
+      }
+      labels.add(label);
+      listedYears.add(item.year);
+    }
+    if (years.length !== listedYears.size || new Set(years).size !== years.length
+      || !years.every((year) => listedYears.has(year))
+      || (labels.size ? !labels.has(latest) : latest !== null)) {
+      throw new Error("inconsistent archive index");
+    }
+    return value;
+  }
+
   function recordsFromCatalog(payload) {
     if (!payload || !Array.isArray(payload.records)) return [];
     return payload.records.map((value) => asRecord(value));
@@ -969,6 +995,7 @@
     asRecord,
     recordsFromQuarter,
     recordsFromCatalog,
+    fetchArchiveIndex,
     matchesFilters,
     compareRecords,
     applyPipeline,
@@ -1003,6 +1030,64 @@
     paginationTokens,
   });
   window.BsbArchive = api;
+})();
+
+// Keep the entry links usable even while the archive index is unavailable.
+(() => {
+  "use strict";
+  const root = document.querySelector('[data-page="root"]');
+  if (!root) return;
+  const title = root.querySelector("[data-root-title]");
+  const hint = root.querySelector("[data-root-hint]");
+  const retry = root.querySelector("[data-root-retry]");
+  let activeRequest = null;
+
+  async function openLatest() {
+    if (activeRequest) return;
+    const request = window.BsbArchive.fetchArchiveIndex(root.dataset.archiveIndexUrl);
+    activeRequest = request;
+    if (!retry.hidden) {
+      title.textContent = "正在打开最新季度…";
+      hint.textContent = "也可以先浏览档案或管理离线资料。";
+      title.focus({ preventScroll: true });
+      retry.hidden = true;
+    }
+    try {
+      const index = await request;
+      if (activeRequest !== request) return;
+      if (index.latest_quarter) {
+        window.location.replace(`${index.latest_quarter}/index.html`);
+        return;
+      }
+      title.textContent = "暂无可浏览的季度";
+      hint.textContent = "档案中还没有季度记录，可以先查看离线设置。";
+    } catch {
+      if (activeRequest !== request) return;
+      title.textContent = "暂时无法打开最新季度";
+      hint.textContent = "请检查网络后重试，或从播出档案查看本机资料。";
+    }
+    activeRequest = null;
+    retry.hidden = false;
+  }
+
+  root.querySelector("[data-entry-links]").addEventListener("click", (event) => {
+    if (event.target.closest("a") && !event.defaultPrevented && event.button === 0
+      && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) activeRequest = null;
+  });
+  retry.addEventListener("click", () => {
+    retry.textContent = "重新加载";
+    void openLatest();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    // Back from a chosen link should stay on the entrance.
+    activeRequest = null;
+    title.textContent = "选择浏览入口";
+    hint.textContent = "可以打开最新季度，也可以查看播出档案和离线设置。";
+    retry.textContent = "打开最新季度";
+    retry.hidden = false;
+  });
+  void openLatest();
 })();
 
 /* Small native listbox primitive shared by archive controls and Settings. */
@@ -2540,6 +2625,7 @@
     browser: root.querySelector("[data-archive-browser]"),
     list: root.querySelector("[data-list-sections]"),
     pending: root.querySelector("[data-archive-pending]"),
+    recovery: root.querySelector("[data-archive-recovery]"),
     scopeLabel: root.querySelector("[data-archive-scope-label]"),
     search: root.querySelector("[data-search]"),
     summary: root.querySelector("[data-results-summary]"),
@@ -2561,7 +2647,7 @@
   const eagerRowKeys = new Set();
   // state.scope is the requested scope. The loaded scope names the records
   // that actually belong to it, even while another scope is pending.
-  const scopeLoad = { intent: 0, phase: "idle", loaded: null };
+  const scopeLoad = { intent: 0, phase: "idle", loaded: null, retry: null };
   const detailByQuarter = new Map();
   let localCoverage = null;
   let localIssue = "";
@@ -2716,7 +2802,7 @@
     if (url.search.length <= MAX_ARCHIVE_SEARCH_LENGTH
       && singleUrlParameter(params, "local") === "1") return { kind: "local", value: "" };
     const year = singleUrlParameter(params, "year");
-    if (year && (archiveIndex?.years || []).map(String).includes(year)) {
+    if (/^\d{4}$/.test(year || "") && (!archiveIndex || archiveIndex.years.includes(Number(year)))) {
       return { kind: "year", value: year };
     }
     const from = singleUrlParameter(params, "from");
@@ -2784,16 +2870,20 @@
     });
   }
 
-  function restoreAppliedState(url) {
+  function readAppliedState(url) {
     const { applied, pageSizeExplicit } = decodeArchiveAppliedState(url, initialArchivePageSize);
-    clearSelection(false);
     Object.assign(state, applied);
     pageSizeUrlExplicit = pageSizeExplicit;
+    locationStateReady = true;
+  }
+
+  function restoreAppliedState(url) {
+    clearSelection(false);
+    readAppliedState(url);
     archive.normalizeFiltersForMedia(state, records);
     discardFilterDraft();
     if (selectors.search) selectors.search.value = state.query;
     pageSizeControl?.setValue(String(state.pageSize));
-    locationStateReady = true;
   }
 
   function scopeFromLocation() {
@@ -2818,6 +2908,8 @@
   }
 
   function beginScopeIntent(phase = "idle") {
+    scopeLoad.retry = null;
+    selectors.recovery.hidden = true;
     scopeLoad.phase = phase;
     return ++scopeLoad.intent;
   }
@@ -2834,6 +2926,8 @@
     const masterPane = root.querySelector(".master-pane");
     workspace.setAvailable(loaded);
     if (masterPane) masterPane.setAttribute("aria-busy", String(busy));
+    root.querySelector(".archive-browser__toolbar").inert = !loaded;
+    root.toggleAttribute("data-scope-failed", failed);
     root.setAttribute("aria-busy", String(busy));
     selectors.browser?.setAttribute("aria-busy", String(busy));
     if (selectors.scopeLabel) {
@@ -2873,11 +2967,15 @@
     let location = scopeFromLocation();
     if (location.kind !== "local" && !index) {
       scopeLoad.phase = "pending";
+      selectors.summary.textContent = "正在读取档案索引…";
       updateScopeAvailability();
       try {
         await ensureArchiveIndex();
       } catch {
-        if (intent === scopeLoad.intent) showArchiveIndexUnavailable(location);
+        if (intent === scopeLoad.intent) {
+          applyScope(location.kind, location.value);
+          showScopeFailure("暂时无法读取档案索引", () => restoreArchiveLocation(routeOptions));
+        }
         return;
       }
       if (intent !== scopeLoad.intent) return;
@@ -2939,6 +3037,11 @@
 
   async function chooseScopeTab(kind) {
     closeSortPopover();
+    const selected = root.querySelector('[data-scope-choice][aria-selected="true"]');
+    if (scopeLoad.retry && selected?.dataset.scopeChoice === kind) {
+      retryScope();
+      return;
+    }
     setTab(kind);
     if (kind === "local") {
       void setScope("local", "");
@@ -2948,18 +3051,15 @@
     const intent = beginScopeIntent(index ? "idle" : "pending");
     if (kind === "quarter") state.scope = { kind, value: "" };
     if (!index) {
+      if (kind === "quarter") selectors.quarter.textContent = "正在读取季度索引…";
+      else selectors.summary.textContent = "正在读取档案索引…";
       updateScopeAvailability();
       try {
         await ensureArchiveIndex();
       } catch {
         if (intent !== scopeLoad.intent) return;
-        if (state.scope.kind === "local" && sameScope(scopeLoad.loaded, state.scope)) {
-          scopeLoad.phase = "idle";
-          setTab("local");
-          updateScopeAvailability();
-        } else {
-          showArchiveIndexUnavailable();
-        }
+        if (kind === "quarter") selectors.quarter.replaceChildren();
+        showScopeFailure("暂时无法读取档案索引", () => chooseScopeTab(kind));
         return;
       }
       if (intent !== scopeLoad.intent) return;
@@ -3005,6 +3105,7 @@
   }
 
   function bindScopeTabs() {
+    selectors.recovery.querySelector("[data-archive-retry]").addEventListener("click", retryScope);
     const tabs = [...root.querySelectorAll("[data-scope-choice]")];
     const setTabStop = (target) => {
       for (const tab of tabs) tab.tabIndex = tab === target ? 0 : -1;
@@ -3115,7 +3216,9 @@
     const responses = await Promise.all(years.map(async (year) => {
       const response = await fetch(`../data/catalog/${year}.json`, { credentials: "same-origin" });
       if (!response.ok) throw new Error("catalog unavailable");
-      return response.json();
+      const catalog = await response.json();
+      if (catalog?.year !== year || !Array.isArray(catalog.records)) throw new Error("invalid year catalog");
+      return catalog;
     }));
     return responses.flatMap((payload) => archive.recordsFromCatalog(payload));
   }
@@ -3227,9 +3330,7 @@
     if (index) return index;
     if (indexPromise) return indexPromise;
     const request = (async () => {
-      const response = await fetch(root.dataset.archiveIndexUrl, { credentials: "same-origin" });
-      if (!response.ok) throw new Error("archive index unavailable");
-      index = await response.json();
+      index = await archive.fetchArchiveIndex(root.dataset.archiveIndexUrl);
       renderQuarterSelector();
       renderYearSelector();
       root.querySelectorAll("[data-archive-range-selector] input, [data-archive-range-selector] button")
@@ -3244,18 +3345,30 @@
     }
   }
 
-  function showArchiveIndexUnavailable(location = null) {
-    if (location && location.kind !== "local") applyScope(location.kind, location.value);
-    else if (state.scope.kind !== "local") setTab("year");
+  function showScopeFailure(title, retry) {
+    clearSelection(false);
     scopeLoad.phase = "failed";
+    scopeLoad.retry = retry;
     setScopeRecords(null, { records: [] });
     clearListSections();
-    if (selectors.summary) selectors.summary.textContent = "DATA UNAVAILABLE · 年度档案目录不可用";
-    if (selectors.scopePanel) {
-      selectors.scopePanel.hidden = false;
-      selectors.scopePanel.innerHTML = '<p class="workspace-panel__code">DATA UNAVAILABLE</p><h2>无法读取年度档案目录</h2><p>可切换到“仅本机”检索已验证的离线季度资料。</p>';
-    }
+    selectors.noResults.hidden = true;
+    selectors.activeFilters.hidden = true;
+    selectors.pager.replaceChildren();
+    pagerSignature = "";
+    selectors.summary.textContent = "";
+    selectors.scopePanel.replaceChildren();
+    selectors.recovery.querySelector("[data-recovery-title]").textContent = title;
+    selectors.recovery.hidden = false;
     updateScopeAvailability();
+    workspace.renderVisibility();
+  }
+
+  function retryScope() {
+    const retry = scopeLoad.retry;
+    if (!retry || scopeLoad.phase !== "failed") return;
+    scopeLoad.retry = null;
+    root.querySelector('[data-scope-choice][aria-selected="true"]')?.focus({ preventScroll: true });
+    void retry();
   }
 
   async function loadQuarterDetails(quarter) {
@@ -4125,7 +4238,12 @@
       clearListSections();
     }
     applyScope(kind, normalized);
-    if (push) writeArchiveUrl();
+    if (push) {
+      // A user can leave a failed initial URL before its first records arrive.
+      // Keep the original history entry, including its exact detail link.
+      if (!locationStateReady) readAppliedState(new URL(window.location.href));
+      writeArchiveUrl();
+    }
     updateScopeAvailability();
     workspace.renderVisibility();
     if (kind === "local") {
@@ -4150,14 +4268,9 @@
     } catch {
       if (intent !== scopeLoad.intent) return;
       if (kind !== "local") {
-        scopeLoad.phase = "failed";
-        updateScopeAvailability();
-        if (selectors.summary) {
-          selectors.summary.textContent = "DATA UNAVAILABLE · 页面资料未完整生成";
-        }
-        if (selectors.scopePanel) {
-          selectors.scopePanel.innerHTML = '<p class="workspace-panel__code">DATA UNAVAILABLE</p><h2>页面资料未完整生成</h2><p>建议重新 build。</p>';
-        }
+        const label = kind === "range" ? `${normalized.from}—${normalized.to}` : normalized;
+        showScopeFailure(`暂时无法读取 ${label} 年的档案`, () =>
+          setScope(kind, normalized, { ...routeOptions, push: false }));
         return;
       }
       snapshot = {

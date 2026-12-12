@@ -2222,9 +2222,10 @@ def test_archive_initial_load_errors_and_empty_state_clear_busy(
                 assert page.locator("[data-archive-pending]").is_hidden()
                 assert page.locator(".subject-row").count() == 0
                 if outcome == "index":
-                    assert "无法读取年度档案目录" in page.locator(
-                        "[data-scope-panel]"
+                    assert "暂时无法读取档案索引" in page.locator(
+                        "[data-archive-recovery]"
                     ).inner_text()
+                    assert page.locator("[data-archive-retry]").is_visible()
                     assert page.locator("[data-archive-browser]").is_visible()
                     assert page.locator(".master-pane").evaluate("node => node.inert")
                     assert page.locator('[data-scope-choice="local"]').is_visible()
@@ -2232,11 +2233,11 @@ def test_archive_initial_load_errors_and_empty_state_clear_busy(
                     _wait_archive_scope(page, "YEAR / 2026")
                     assert page.locator(".subject-row").count() == 2
                 elif outcome == "catalog":
-                    assert "DATA UNAVAILABLE" in page.locator("body").inner_text()
+                    assert "暂时无法读取 2026 年的档案" in page.locator(
+                        "body"
+                    ).inner_text()
                     assert page.locator("[data-archive-browser]").is_visible()
-                    assert page.locator("[data-scope-panel]").inner_text().count(
-                        "DATA UNAVAILABLE"
-                    ) == 1
+                    assert page.locator("[data-archive-retry]:visible").count() == 1
                 else:
                     assert page.locator("[data-archive-browser]").is_visible()
                     assert page.locator("[data-no-results]").is_visible()
@@ -2284,7 +2285,7 @@ def test_archive_latest_scope_success_wins_when_older_request_finishes_last(
         assert "1 / 1" in page.locator("[data-results-summary]").inner_text()
         assert page.locator('[data-subject-id="101"]').count() == 1
         assert page.locator('[data-subject-id="505"]').count() == 0
-        assert "DATA UNAVAILABLE" not in page.locator("[data-scope-panel]").inner_text()
+        assert page.locator("[data-archive-recovery]").is_hidden()
     page.close()
 
 
@@ -2322,7 +2323,7 @@ def test_archive_stale_failure_cannot_poison_latest_scope(
         ).inner_text()
         assert page.locator('[data-subject-id="101"]').count() == 1
         assert page.locator('[data-subject-id="505"]').count() == 0
-        assert "DATA UNAVAILABLE" not in page.locator("[data-scope-panel]").inner_text()
+        assert page.locator("[data-archive-recovery]").is_hidden()
         page.locator("[data-search]").fill("no matching fixture")
         page.wait_for_function(
             "document.querySelector('[data-no-results]')?.hidden === false"
@@ -2369,7 +2370,7 @@ def test_archive_a_to_b_to_a_uses_latest_scope_intent(
         assert page.locator('[data-subject-id="505"]').count() == 1
         assert page.locator('[data-subject-id="101"]').count() == 0
         assert "1 / 1" in page.locator("[data-results-summary]").inner_text()
-        assert "DATA UNAVAILABLE" not in page.locator("[data-scope-panel]").inner_text()
+        assert page.locator("[data-archive-recovery]").is_hidden()
     page.close()
 
 
@@ -2388,10 +2389,7 @@ def test_archive_current_scope_failure_recovers_on_next_valid_choice(
     ) as server:
         _open_two_year_archive(page, unified_site, server)
         _choose_archive_year(page, 2025)
-        page.wait_for_function(
-            "document.querySelector('[data-scope-panel]')"
-            "?.textContent.includes('DATA UNAVAILABLE')"
-        )
+        page.locator("[data-archive-retry]").wait_for(state="visible")
         assert "YEAR / 2025" in page.locator("[data-archive-scope-label]").inner_text()
         assert page.locator(".master-pane").evaluate("node => node.inert")
 
@@ -2455,7 +2453,7 @@ def test_archive_popstate_cancels_pending_range_and_preserves_history(
         assert "RANGE / 2025—2026" in page.locator(
             "[data-archive-scope-label]"
         ).inner_text()
-        assert "DATA UNAVAILABLE" not in page.locator("[data-scope-panel]").inner_text()
+        assert page.locator("[data-archive-recovery]").is_hidden()
         assert "2 / 2" in page.locator("[data-results-summary]").inner_text()
     page.close()
 

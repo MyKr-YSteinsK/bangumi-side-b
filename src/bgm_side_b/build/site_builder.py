@@ -867,12 +867,17 @@ class SiteBuildRun:
 
 def _root_html(app_assets: tuple[str, ...]) -> bytes:
     body = (
-        '<main id="main-content" tabindex="-1" class="root-entry" data-root-loading><p class="archive-intro__code">'
-        'ARCHIVE / LATEST</p><h1>正在打开最新季度…</h1></main>'
-        '<main class="root-entry" data-root-fallback hidden><p>当前无法读取季度索引。</p>'
-        '<p><a href="archive/index.html">打开 Archive</a> · '
-        '<a href="settings/index.html">打开 Settings</a></p></main>'
-        '<footer class="site-footer"><p>Bangumi Side B · MyKr</p><p>日本播出档案 · 离线可用</p></footer>'
+        '<main id="main-content" tabindex="-1" class="root-entry">'
+        f'<div class="brand">{MARK}Bangumi Side B</div>'
+        f'<div class="entry-landscape">{COAST}</div>'
+        '<div class="entry-status" role="status" aria-atomic="true">'
+        '<h1 data-root-title tabindex="-1">正在打开最新季度…</h1>'
+        '<p data-root-hint>也可以先浏览档案或管理离线资料。</p></div>'
+        '<nav data-entry-links aria-label="浏览入口">'
+        '<button type="button" class="button button--ink" data-root-retry hidden>重新加载</button>'
+        '<a href="archive/index.html">播出档案 <span aria-hidden="true">→</span></a>'
+        '<a href="settings/index.html">离线与设置 <span aria-hidden="true">→</span></a>'
+        '</nav></main>'
     )
     return _page(
         "Bangumi Side B｜MyKr",
@@ -944,6 +949,11 @@ def _archive_html(app_assets: tuple[str, ...]) -> bytes:
         '<p data-local-status role="status" aria-live="polite">选择后读取本机可用季度。</p>'
         '<a href="../settings/index.html">管理离线季度 · Settings</a></div>'
         '</section>'
+        '<div class="archive-recovery" data-archive-recovery hidden>'
+        '<div role="status" aria-atomic="true"><strong data-recovery-title></strong>'
+        '<p>可以重试、换个范围，或在“仅本机”查看已下载的资料。</p></div>'
+        '<button type="button" class="button button--ink" data-archive-retry>重新加载</button>'
+        '</div>'
         '<section class="archive-browser" data-archive-browser aria-busy="true">'
         '<div class="archive-browser__toolbar">'
         + _media_switch()

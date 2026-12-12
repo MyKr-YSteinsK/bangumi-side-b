@@ -1482,23 +1482,6 @@
     }
   }
 
-  async function openLatestQuarter() {
-    const root = document.querySelector('[data-page="root"]');
-    if (!root) return;
-    try {
-      const response = await fetch(root.dataset.archiveIndexUrl, {
-        credentials: "same-origin",
-      });
-      if (!response.ok) throw new Error("archive index unavailable");
-      const payload = await response.json();
-      if (typeof payload.latest_quarter !== "string") throw new Error("archive empty");
-      window.location.replace(`${payload.latest_quarter}/index.html`);
-    } catch {
-      root.querySelector("[data-root-loading]")?.setAttribute("hidden", "");
-      root.querySelector("[data-root-fallback]")?.removeAttribute("hidden");
-    }
-  }
-
   function watchRegistration(registration) {
     if (!registration || watchedRegistrations.has(registration)) return;
     watchedRegistrations.add(registration);
@@ -2416,5 +2399,4 @@
   initializeSettings();
   subscribe(renderQuarterOfflineControl);
   renderQuarterOfflineControl();
-  openLatestQuarter();
 })();

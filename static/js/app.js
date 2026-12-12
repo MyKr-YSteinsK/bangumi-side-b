@@ -965,15 +965,80 @@
     panel.querySelector("[data-filter-close]").addEventListener("click", () => onClose(false));
   }
 
-  function paginationTokens(page, pageCount) {
+  function paginationTokens(page, pageCount, compact = false) {
     const count = Math.max(1, Math.floor(Number(pageCount) || 1));
     const current = Math.min(Math.max(1, Math.floor(Number(page) || 1)), count);
+    if (compact && count > 4) {
+      if (current <= 2) return [1, 2, 3, "ellipsis", count];
+      if (current >= count - 1) return [1, "ellipsis", count - 2, count - 1, count];
+      return [1, "ellipsis", current, "ellipsis", count];
+    }
     if (count <= 7) return Array.from({ length: count }, (_, index) => index + 1);
     if (current <= 4) return [1, 2, 3, 4, "ellipsis", count];
     if (current >= count - 3) {
       return [1, "ellipsis", count - 3, count - 2, count - 1, count];
     }
     return [1, "ellipsis", current - 1, current, current + 1, "ellipsis", count];
+  }
+
+  function createPager(root, selectPage, { continuousOnPhone = false } = {}) {
+    const pager = root.querySelector("[data-pager]");
+    const pane = root.querySelector(".master-pane");
+    let signature = null;
+    return function renderPager(result) {
+      if (!pager) return;
+      const width = window.innerWidth;
+      const { page: current, pageCount } = result || {};
+      const visible = pageCount > 1 && !(continuousOnPhone && width < 768);
+      // A tablet with a side panel has a similarly narrow results column.
+      const compact = width < 480 || (width >= 768 && width < 960);
+      const tokens = visible ? paginationTokens(current, pageCount, compact) : [];
+      const key = visible ? `${current}:${tokens.join(",")}` : "";
+      if (key === signature) return;
+      signature = key;
+      pager.replaceChildren();
+      pager.hidden = !visible;
+      if (!visible) return;
+
+      const addButton = (page, direction = "") => {
+        const button = document.createElement("button");
+        button.type = "button";
+        if (direction) {
+          const label = direction === "prev" ? "上一页" : "下一页";
+          button.dataset.direction = direction;
+          button.textContent = label;
+          button.setAttribute("aria-label", label);
+          button.disabled = page < 1 || page > pageCount;
+        } else {
+          button.textContent = String(page).padStart(2, "0");
+          button.setAttribute("aria-label", `第 ${page} 页`);
+          if (page === current) button.setAttribute("aria-current", "page");
+        }
+        button.addEventListener("click", (event) => {
+          if (page === current) return;
+          selectPage(page);
+          pane?.scrollIntoView({ block: "start" });
+          if (event.detail === 0) {
+            pane?.querySelector(".subject-row:not([hidden]) [data-open-subject]")
+              ?.focus({ preventScroll: true });
+          }
+        });
+        pager.append(button);
+      };
+      addButton(current - 1, "prev");
+      for (const token of tokens) {
+        if (token !== "ellipsis") {
+          addButton(token);
+          continue;
+        }
+        const gap = document.createElement("span");
+        gap.textContent = "…";
+        gap.dataset.ellipsis = "true";
+        gap.setAttribute("aria-hidden", "true");
+        pager.append(gap);
+      }
+      addButton(current + 1, "next");
+    };
   }
 
   const api = Object.freeze({
@@ -1028,6 +1093,7 @@
     renderFilterEditor,
     normalizeFiltersForMedia,
     paginationTokens,
+    createPager,
   });
   window.BsbArchive = api;
 })();
@@ -1838,7 +1904,11 @@
   const summary = quarterRoot.querySelector("[data-results-summary]");
   const noResults = quarterRoot.querySelector("[data-no-results]");
   const activeFilters = quarterRoot.querySelector("[data-active-filters]");
-  const pager = quarterRoot.querySelector("[data-pager]");
+  const renderPager = archive.createPager(quarterRoot, (page) => {
+    state.page = page;
+    clearSelection(true);
+    render();
+  }, { continuousOnPhone: true });
   let phase = "idle";
   let pageSizeControl = null;
   let detailHistoryEntry = false;
@@ -1846,7 +1916,6 @@
     quarterRoot, state, () => closeDetail(state.selectedOccurrence),
     closeFilterAndRestoreFocus, renderFilterPanel,
   );
-  let pagerSignature = "";
   let searchComposing = false;
   let pendingPopstateHashchange = null;
 
@@ -2050,55 +2119,6 @@
         .map((record) => rowByKey.get(record.key))
         .filter(Boolean);
     }));
-  }
-
-  function renderPager(result) {
-    if (!pager) return;
-    const mobile = window.innerWidth < 768;
-    const tokens = result.pageCount <= 1
-      ? []
-      : archive.paginationTokens(result.page, result.pageCount);
-    const signature = `${mobile}:${result.page}:${result.pageCount}:${tokens.join(",")}`;
-    if (signature === pagerSignature) return;
-    pagerSignature = signature;
-    pager.replaceChildren();
-    if (mobile) {
-      pager.hidden = true;
-      return;
-    }
-    if (result.pageCount <= 1) {
-      pager.hidden = true;
-      return;
-    }
-    pager.hidden = false;
-    const add = (label, page, disabled = false, current = false) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.disabled = disabled;
-      button.setAttribute("aria-label", `第 ${page} 页`);
-      if (current) button.setAttribute("aria-current", "page");
-      button.addEventListener("click", () => {
-        state.page = page;
-        clearSelection(true);
-        render();
-        quarterRoot.querySelector(".master-pane")?.scrollIntoView({ block: "start" });
-      });
-      pager.append(button);
-    };
-    add("上一页", result.page - 1, result.page <= 1);
-    for (const token of tokens) {
-      if (token === "ellipsis") {
-        const ellipsis = document.createElement("span");
-        ellipsis.textContent = "…";
-        ellipsis.dataset.ellipsis = "true";
-        ellipsis.setAttribute("aria-hidden", "true");
-        pager.append(ellipsis);
-      } else {
-        add(String(token).padStart(2, "0"), token, false, token === result.page);
-      }
-    }
-    add("下一页", result.page + 1, result.page >= result.pageCount);
   }
 
   function renderActiveFilters() {
@@ -2631,7 +2651,6 @@
     summary: root.querySelector("[data-results-summary]"),
     noResults: root.querySelector("[data-no-results]"),
     activeFilters: root.querySelector("[data-active-filters]"),
-    pager: root.querySelector("[data-pager]"),
     scopePanel: root.querySelector("[data-scope-panel]"),
     detailPanel: root.querySelector("[data-detail-panel]"),
     filterPanel: root.querySelector("[data-filter-panel]"),
@@ -2663,7 +2682,12 @@
     closeFilterAndRestoreFocus, renderFilterPanel,
   );
   let entrancePlayed = false;
-  let pagerSignature = "";
+  const renderPager = archive.createPager(root, (page) => {
+    state.page = page;
+    clearSelection(false);
+    render();
+    writeArchiveUrl();
+  });
   let searchComposing = false;
   let pendingPopstateHashchange = null;
   let locationStateReady = false;
@@ -3353,8 +3377,7 @@
     clearListSections();
     selectors.noResults.hidden = true;
     selectors.activeFilters.hidden = true;
-    selectors.pager.replaceChildren();
-    pagerSignature = "";
+    renderPager(null);
     selectors.summary.textContent = "";
     selectors.scopePanel.replaceChildren();
     selectors.recovery.querySelector("[data-recovery-title]").textContent = title;
@@ -3707,48 +3730,6 @@
       selectors.noResults.hidden = hideNoResults;
     }
     renderLocalStatus();
-  }
-
-  function renderPager(result) {
-    if (!selectors.pager) return;
-    const tokens = result.pageCount <= 1
-      ? []
-      : archive.paginationTokens(result.page, result.pageCount);
-    const signature = `${result.page}:${result.pageCount}:${tokens.join(",")}`;
-    if (signature === pagerSignature) return;
-    pagerSignature = signature;
-    selectors.pager.replaceChildren();
-    selectors.pager.hidden = result.pageCount <= 1;
-    if (result.pageCount <= 1) return;
-    const add = (label, page, disabled = false, current = false) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.disabled = disabled;
-      button.setAttribute("aria-label", `第 ${page} 页`);
-      if (current) button.setAttribute("aria-current", "page");
-      button.addEventListener("click", () => {
-        state.page = page;
-        clearSelection(false);
-        render();
-        writeArchiveUrl();
-        root.querySelector(".master-pane")?.scrollIntoView({ block: "start" });
-      });
-      selectors.pager.append(button);
-    };
-    add("上一页", result.page - 1, result.page <= 1);
-    for (const token of tokens) {
-      if (token === "ellipsis") {
-        const ellipsis = document.createElement("span");
-        ellipsis.textContent = "…";
-        ellipsis.dataset.ellipsis = "true";
-        ellipsis.setAttribute("aria-hidden", "true");
-        selectors.pager.append(ellipsis);
-      } else {
-        add(String(token).padStart(2, "0"), token, false, token === result.page);
-      }
-    }
-    add("下一页", result.page + 1, result.page >= result.pageCount);
   }
 
   function renderActiveFilters() {

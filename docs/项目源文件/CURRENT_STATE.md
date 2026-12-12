@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-92 · 连续翻页和键盘阅读
+
+2026-12-12 · 源码 0.11.9 · [Issue #20](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/20)。接续 Plan-91 的 `9272bef`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48955424565)）。两页共用分页控件，前后按钮名称固定，当前页不重复导航。窄屏保留首尾和当前页，键盘翻页直接定位首个结果。手机季度仍连续浏览。见[布局对照](体验升级路线.md#改版复测)。
+
+分页与相关视口 28 项、移动首屏与交互 14 项、浏览与资源 55 项、构建与版本 122 项、发布冒烟 21 项、完整 PWA 84 项通过，分组有重叠。另用 26 种宽度检查紧凑页码的容器边界。仅隔离自动化，无真机验收、真实同步或 Pages 发布。最终源码与 CI 见 Issue 回执。后续关注从详情返回时如何辨认刚读过的作品。
+
 ## Plan-91 · 片名和播出时间
 
 2026-12-12 · 源码 0.11.8 · [Issue #19](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/19)。接续 Plan-90 的 `13a366f`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48953286767)）。列表标题可以显示两行，档案同时给出首播日和所属季节，按播出记录区分续播。360px 年度档案首页 20 条里，资料行截断从 19 条降到 0，保住首屏 4 条。详见[布局对照](体验升级路线.md#改版复测)。

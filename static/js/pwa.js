@@ -32,6 +32,7 @@
   let installPrompt = null;
   let updateRegistration = null;
   let refreshRequested = false;
+  let appUpdateStatus = "";
   let quarterOnlineUpdate = null;
   let quarterUpdateBusy = false;
   let quarterUpdateStatus = "";
@@ -1614,10 +1615,19 @@
   async function refreshApp() {
     const registration = updateRegistration || serviceWorkerRegistration
       || await navigator.serviceWorker.ready;
-    if (!registration.waiting) return false;
+    if (refreshRequested || quarterUpdateBusy || !registration.waiting) return false;
     refreshRequested = true;
-    registration.waiting.postMessage({ type: "SKIP_WAITING" });
-    return true;
+    appUpdateStatus = "正在启用新版应用…";
+    renderUpdateNotice();
+    try {
+      registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      return true;
+    } catch {
+      refreshRequested = false;
+      appUpdateStatus = "暂时无法启用新版应用，请重试。";
+      renderUpdateNotice();
+      return false;
+    }
   }
 
   function quarterPageRoot() {
@@ -1671,7 +1681,10 @@
         quarter: page.quarter,
         page_revision: page.revision,
       });
-      if (!response?.ok || !response.result) return null;
+      if (!response?.ok || !response.result || quarterUpdateBusy) return null;
+      if (response.result.data_revision !== quarterOnlineUpdate?.revision || !response.result.updated) {
+        quarterUpdateStatus = "";
+      }
       if (response.result.updated) {
         quarterOnlineUpdate = {
           quarter: page.quarter,
@@ -1680,7 +1693,6 @@
       } else {
         quarterOnlineUpdate = null;
       }
-      quarterUpdateStatus = "";
       renderUpdateNotice();
       return response.result;
     })().catch(() => null).finally(() => {
@@ -1690,7 +1702,7 @@
   }
 
   async function refreshQuarterOnline() {
-    if (!quarterOnlineUpdate || quarterUpdateBusy) return false;
+    if (!quarterOnlineUpdate || quarterUpdateBusy || refreshRequested) return false;
     const page = quarterPageInfo();
     if (!page || page.quarter !== quarterOnlineUpdate.quarter) return false;
     quarterUpdateBusy = true;
@@ -1700,8 +1712,15 @@
     const url = new URL(location.href);
     url.searchParams.delete("__bsb_app_update");
     url.searchParams.set("__bsb_update", quarterOnlineUpdate.revision);
-    window.location.assign(url.href);
-    return true;
+    try {
+      window.location.assign(url.href);
+      return true;
+    } catch {
+      quarterUpdateBusy = false;
+      quarterUpdateStatus = "未能打开线上内容，请重试。";
+      renderUpdateNotice();
+      return false;
+    }
   }
 
   function handleQuarterUpdateMarker() {
@@ -1722,6 +1741,7 @@
         quarterUpdateStatus = "线上更新暂不可用，仍在显示已验证的季度内容。";
       }
     }
+    renderUpdateNotice();
     url.searchParams.delete("__bsb_update");
     url.searchParams.delete("__bsb_app_update");
     window.history.replaceState(
@@ -2295,25 +2315,55 @@
     }
   }
 
+  const updateNotice = document.querySelector("[data-pwa-update-notice]");
+  const updateDialog = updateNotice?.querySelector("[data-update-dialog]");
+  const updateToggle = updateNotice?.querySelector("[data-update-toggle]");
+
+  function bindUpdateNotice() {
+    if (!updateDialog) return;
+    updateToggle.onclick = () => {
+      if (!updateDialog.open) updateDialog.showModal();
+    };
+    updateDialog.querySelector("[data-update-close]").onclick = () => updateDialog.close();
+    updateDialog.addEventListener("close", () => {
+      if (!updateNotice.hidden) updateToggle.focus({ preventScroll: true });
+    });
+    updateDialog.querySelector("[data-pwa-refresh]").onclick = refreshApp;
+    updateDialog.querySelector("[data-quarter-refresh]").onclick = refreshQuarterOnline;
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted) return;
+      // Back can restore the exact document that initiated a quarter switch.
+      if (quarterUpdateBusy) {
+        quarterUpdateBusy = false;
+        quarterUpdateStatus = "";
+      }
+      if (updateDialog.open) updateDialog.close();
+      renderUpdateNotice();
+    });
+  }
+
   function renderUpdateNotice() {
-    const notice = document.querySelector("[data-pwa-update-notice]");
-    if (!notice) return;
-    const appUpdate = notice.querySelector("[data-pwa-app-update]");
-    const quarterUpdate = notice.querySelector("[data-quarter-online-update]");
-    const appAvailable = Boolean(updateRegistration?.waiting);
+    if (!updateDialog) return;
+    const appAvailable = Boolean(updateRegistration?.waiting || refreshRequested);
     const quarterAvailable = Boolean(quarterOnlineUpdate || quarterUpdateStatus);
-    if (appUpdate) appUpdate.hidden = !appAvailable;
-    if (quarterUpdate) quarterUpdate.hidden = !quarterAvailable;
-    notice.hidden = !appAvailable && !quarterAvailable;
-    const refresh = notice.querySelector("[data-pwa-refresh]");
-    if (refresh) refresh.onclick = refreshApp;
-    const quarterRefresh = notice.querySelector("[data-quarter-refresh]");
-    if (quarterRefresh) {
-      quarterRefresh.disabled = quarterUpdateBusy || !quarterOnlineUpdate;
-      quarterRefresh.onclick = refreshQuarterOnline;
+    updateDialog.querySelector("[data-pwa-app-update]").hidden = !appAvailable;
+    updateDialog.querySelector("[data-quarter-online-update]").hidden = !quarterAvailable;
+    updateNotice.hidden = !appAvailable && !quarterAvailable;
+    if (updateNotice.hidden) {
+      if (updateDialog.open) updateDialog.close();
+      return;
     }
-    const status = notice.querySelector("[data-quarter-update-status]");
-    if (status) status.textContent = quarterUpdateStatus;
+    const label = updateToggle.querySelector("[data-update-label]");
+    const text = appAvailable && quarterAvailable ? "2 项更新" :
+      appAvailable ? "应用更新" : quarterUpdateStatus && !quarterUpdateBusy ? "更新重试" : "季度更新";
+    if (label.textContent !== text) label.textContent = text;
+    const busy = refreshRequested || quarterUpdateBusy;
+    updateDialog.querySelector("[data-pwa-refresh]").disabled = busy;
+    updateDialog.querySelector("[data-quarter-refresh]").disabled = busy || !quarterOnlineUpdate;
+    const status = updateDialog.querySelector("[data-quarter-update-status]");
+    if (status.textContent !== quarterUpdateStatus) status.textContent = quarterUpdateStatus;
+    const appStatus = updateDialog.querySelector("[data-app-update-status]");
+    if (appStatus.textContent !== appUpdateStatus) appStatus.textContent = appUpdateStatus;
   }
 
   async function renderQuarterOfflineControl() {
@@ -2501,6 +2551,7 @@
   });
   window.dispatchEvent(new Event("bsb-pwa-ready"));
 
+  bindUpdateNotice();
   renderUpdateNotice();
   initializeSettings();
   subscribe(renderQuarterOfflineControl);

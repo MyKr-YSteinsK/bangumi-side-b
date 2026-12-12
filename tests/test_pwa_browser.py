@@ -4306,7 +4306,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
     page.reload()
     wait_for_manifest(0)
     wait_for_manifest_quiet()
-    assert page.locator("[data-quarter-online-update]").is_hidden()
+    assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
 
     repository = SubjectRepository(database)
     subject = repository.get_subject_facts(101)
@@ -4351,7 +4351,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
     failed = wait_for_manifest(failure_index)
     assert failed["status"] == 503
     assert "8.0" in page.locator('[data-subject-id="101"]').inner_text()
-    assert page.locator("[data-quarter-online-update]").is_hidden()
+    assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
     after_failure = page.evaluate(
         "async () => window.BsbPwa.getQuarterState('2026-07')"
     )
@@ -4382,7 +4382,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
     assert "8.0" in page.locator('[data-subject-id="101"]').inner_text()
     if delay_seconds:
         assert request["finished_at"] is None
-        assert page.locator("[data-quarter-online-update]").is_hidden()
+        assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
         assert page.evaluate("document.activeElement?.matches('[data-search]')")
         assert page.evaluate("Math.abs(window.scrollY - 320) < 2")
         assert page.evaluate("history.length") == prior_history_length
@@ -4403,7 +4403,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
         })"""
     )
     assert notice_accessibility == {
-        "position": "fixed",
+        "position": "static",
         "live": "polite",
         "statusRole": "status",
     }
@@ -4430,6 +4430,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
 
     failed_update_index = len(control["requests"])
     control["fail_manifest"] = True
+    page.locator("[data-update-toggle]").click()
     page.locator("[data-quarter-refresh]").click()
     failed_update = wait_for_manifest(failed_update_index)
     assert failed_update["status"] == 503
@@ -4472,9 +4473,9 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
         "controller: Boolean(navigator.serviceWorker.controller),"
         "markup: document.querySelector('[data-pwa-update-notice]')?.outerHTML})"
     )
+    page.locator("[data-update-toggle]").click()
     assert page.locator("[data-pwa-app-update]").is_visible(), app_update_state
     assert page.locator("[data-quarter-online-update]").is_visible()
-
     page.locator("[data-quarter-refresh]").click()
     page.wait_for_function(
         "document.querySelector('[data-subject-id=\"101\"]')?.dataset.score === '9.4'"
@@ -4503,8 +4504,9 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
     assert page.locator('[data-subject-id="101"] img').evaluate(
         "node => node.currentSrc"
     ) == f"{server_url}/{new_preview_path}"
+    page.locator("[data-update-toggle]").click()
     assert page.locator("[data-pwa-app-update]").is_visible()
-    assert page.locator("[data-quarter-online-update]").is_hidden()
+    assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
     page.reload()
     page.wait_for_function(
         "document.querySelector('[data-subject-id=\"101\"]')?.dataset.score === '9.4'"
@@ -4518,13 +4520,14 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
             key => key.url.includes('/quarter-clients/'),
           ).length)"""
     ) == 1
-    assert page.locator("[data-quarter-online-update]").is_hidden()
+    assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
     after_click = page.evaluate(
         "async () => window.BsbPwa.getQuarterState('2026-07')"
     )
     assert after_click["status"] == "COMPLETE"
     assert after_click["active"]["revision"] == old_state["active"]["revision"]
     assert after_click["staging"] is None
+    page.locator("[data-update-toggle]").click()
     page.locator("[data-pwa-refresh]").click()
     page.wait_for_function(
         "document.querySelector('[data-subject-id=\"101\"]')?.dataset.score === '9.4'"
@@ -4532,7 +4535,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
     page.wait_for_function(
         "document.querySelector('[data-pwa-app-update]')?.hidden === true"
     )
-    assert page.locator("[data-quarter-online-update]").is_hidden()
+    assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
     after_app_update = page.evaluate(
         "async () => window.BsbPwa.getQuarterState('2026-07')"
     )
@@ -4607,6 +4610,7 @@ def test_online_quarter_pin_isolated_per_client_and_kept_across_revisit(
     client_a.wait_for_function(
         "document.querySelector('[data-quarter-online-update]')?.hidden === false"
     )
+    client_a.locator("[data-update-toggle]").click()
     client_a.locator("[data-quarter-refresh]").click()
     client_a.wait_for_function(
         "document.querySelector('[data-subject-id=\"101\"]')?.dataset.score === '9.4'"
@@ -4772,7 +4776,7 @@ def test_quarter_old_first_requires_complete_verified_pinned_generation(
     ):
         time.sleep(0.01)
     assert len(control["page_requests"]) > page_request_count
-    assert page.locator("[data-quarter-online-update]").is_hidden()
+    assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
     current_state = page.evaluate(
         "async () => window.BsbPwa.getQuarterState('2026-07')"
     )
@@ -4820,6 +4824,7 @@ def test_webkit_verified_quarter_freshness_requires_explicit_update(
     )
     assert page.locator('[data-subject-id="101"]').get_attribute("data-score") == "8.0"
 
+    page.locator("[data-update-toggle]").click()
     page.locator("[data-quarter-refresh]").click()
     page.wait_for_function(
         "document.querySelector('[data-subject-id=\"101\"]')?.dataset.score === '9.4'"
@@ -4911,6 +4916,7 @@ def test_app_update_waits_for_user_and_data_only_build_does_not_update_shell(
     assert page.evaluate("window.__pageSentinel") == "still-here"
     assert page.evaluate("sessionStorage.getItem('load-count')") == "1"
 
+    page.locator("[data-update-toggle]").click()
     page.locator("[data-pwa-refresh]").click()
     page.wait_for_function("sessionStorage.getItem('load-count') === '2'")
     page.wait_for_timeout(300)

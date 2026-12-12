@@ -868,7 +868,7 @@ class SiteBuildRun:
 def _root_html(app_assets: tuple[str, ...]) -> bytes:
     body = (
         '<main id="main-content" tabindex="-1" class="root-entry">'
-        f'<div class="brand">{MARK}Bangumi Side B</div>'
+        f'<div class="entry-brand"><div class="brand">{MARK}Bangumi Side B</div>{_update_notice()}</div>'
         f'<div class="entry-landscape">{COAST}</div>'
         '<div class="entry-status" role="status" aria-atomic="true">'
         '<h1 data-root-title tabindex="-1">正在打开最新季度…</h1>'
@@ -1413,6 +1413,29 @@ def _cover_markup(cover: object, sequence: int, subject_id: int) -> str:
     )
 
 
+def _update_notice() -> str:
+    return (
+        '<aside class="pwa-update-notice" data-pwa-update-notice hidden aria-live="polite">'
+        '<button type="button" data-update-toggle aria-haspopup="dialog" aria-controls="site-updates">'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
+        'stroke-linecap="round" stroke-linejoin="round" stroke-width="2">'
+        '<path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6M12 16V8m-3 3 3-3 3 3"/></svg>'
+        '<span data-update-label>更新</span></button>'
+        '<dialog id="site-updates" class="update-dialog" data-update-dialog aria-labelledby="updates-title">'
+        '<div class="update-dialog__bar"><h2 id="updates-title">可用更新</h2>'
+        '<button type="button" data-update-close aria-label="关闭更新" autofocus>×</button></div>'
+        '<section data-pwa-app-update hidden><h3>应用更新</h3>'
+        '<p>刷新后启用新版界面，保留已下载的季度。</p>'
+        '<button type="button" class="button" data-pwa-refresh>刷新应用</button>'
+        '<p data-app-update-status role="status"></p></section>'
+        '<section data-quarter-online-update hidden><h3>本季度有新内容</h3>'
+        '<p>在此页查看线上新版，保留本机已下载的版本。</p>'
+        '<button type="button" class="button button--ink" data-quarter-refresh>查看更新</button>'
+        '<p data-quarter-update-status role="status"></p></section>'
+        '</dialog></aside>'
+    )
+
+
 def _site_header(
     home_href: str,
     archive_href: str,
@@ -1436,6 +1459,7 @@ def _site_header(
     return (
         '<header class="site-header"><div class="site-header__brand">'
         f'<a class="brand" href="{html.escape(home_href, quote=True)}">{MARK}Bangumi Side B</a>'
+        f'{_update_notice()}'
         '<nav class="site-nav" aria-label="主导航">'
         f'<a href="{html.escape(home_href, quote=True)}"{current("QUARTER")}>季度</a>'
         f'<a href="{html.escape(archive_href, quote=True)}"{current("ARCHIVE")}>档案</a>'
@@ -1486,13 +1510,6 @@ def _page(
         f'<link rel="stylesheet" href="{css_href}"></head>'
         f"<body{class_attr}{attributes}>"
         '<a class="skip-link" href="#main-content">跳到主要内容</a>'
-        '<aside class="pwa-update-notice" data-pwa-update-notice hidden aria-live="polite">'
-        '<div class="pwa-update-notice__item" data-pwa-app-update hidden>'
-        '<span>应用更新可用</span><button type="button" data-pwa-refresh>刷新</button></div>'
-        '<div class="pwa-update-notice__item" data-quarter-online-update hidden>'
-        '<span>该季度线上内容有更新</span><button type="button" data-quarter-refresh>查看更新</button>'
-        '<span class="pwa-update-notice__status" data-quarter-update-status role="status"></span></div>'
-        '</aside>'
         f"{body}"
         f'<script src="{js_href}" defer></script>'
         f'<script src="{pwa_href}" defer></script>'

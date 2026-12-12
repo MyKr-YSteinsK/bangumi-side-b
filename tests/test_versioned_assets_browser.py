@@ -229,6 +229,7 @@ def test_generated_asset_generations_preserve_verified_packages(
             )
             online = offline
             online.goto(f"{url}/{july}/index.html")
+            online.locator("[data-update-toggle]").click(timeout=30_000)
             online.locator("[data-quarter-refresh]").click(timeout=30_000)
             online.wait_for_function(
                 "revision => document.querySelector('main')?.dataset.dataUrl"
@@ -272,6 +273,7 @@ def test_generated_asset_generations_preserve_verified_packages(
                 shell["revision"],
             )
             with settings.expect_event("domcontentloaded"):
+                settings.locator("[data-update-toggle]").click(timeout=30_000)
                 settings.locator("[data-pwa-refresh]").click()
             settings.wait_for_function("window.BsbPwa?.capabilityState() === 'ready'")
             assert settings.evaluate(
@@ -348,6 +350,7 @@ def test_legacy_worker_requires_explicit_switch_before_v2_download(
             assert page.evaluate(
                 "async () => (await BsbPwa.getQuarterState('2026-07')).status"
             ) == "NONE"
+            page.locator("[data-update-toggle]").click(timeout=30_000)
             page.locator("[data-pwa-refresh]").click()
             page.wait_for_function(await_marker)
             _wait_for_pwa_startup_queue_quiescent(page)

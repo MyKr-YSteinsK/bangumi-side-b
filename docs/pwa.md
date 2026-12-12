@@ -214,7 +214,11 @@ Worker to check the same-origin quarter manifest and verify the current JSON
 bytes. A different `data_revision` produces a small page notice; matching data,
 an unavailable manifest, invalid identity, or a failed hash check does not
 claim that an update exists. CSS/JavaScript/package-only changes remain covered
-by the separate application update notice, even when both notices are visible.
+by the separate application update action. Both signals share a header button.
+Receiving either signal leaves the reading position and focus alone. Opening
+the dialog exposes only the available actions. Escape and Close dismiss it
+without accepting either update. During a switch both actions are disabled.
+A failed online switch leaves the verified quarter readable and allows a retry.
 The check never replaces the open page's JSON, promotes online data into the
 offline active package, changes `COMPLETE` or staging state, or adds a quarter
 to the download selection.

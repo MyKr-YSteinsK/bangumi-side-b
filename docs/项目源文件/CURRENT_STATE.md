@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-90 · 更新提示与阅读位置
+
+2026-12-12 · 源码 0.11.7 · [Issue #18](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/18)。接续 Plan-89 的 `1e901c9`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48950480959)）。应用和季度更新共用页头入口，打开后各自确认，关闭可继续阅读。保留已验证季度、切换失败重试和单独更新离线包的边界。见[布局对照](体验升级路线.md#改版复测)。
+
+双引擎注入信号的 20 项场景已经纳入界面回归。界面与资源 190 项、真实 Service Worker 重点场景 8 项、完整 PWA 84 项、构建与版本等 114 项、发布冒烟 21 项通过。各组有重叠。仅隔离自动化，无真机验收、真实同步或 Pages 发布。源码与 CI 见 Issue 回执。
+
 ## Plan-89 · 下载任务与离线设置
 
 2026-12-12 · 源码 0.11.6 · [Issue #17](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/17)。接续 Plan-88 的 `107a17c`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48948508258)）。任务排在季度列表之前。默认显示最近五季和所有本机已保存或未完成的季度，可展开全部。失败和当前进度分别按季度核对，不能核实就省略比例。兼顾浅深色、键盘、触摸、减少动态效果，移除和更新语义不变。见[对照数据](体验升级路线.md#改版复测)。

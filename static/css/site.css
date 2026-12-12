@@ -1148,6 +1148,21 @@ html { line-height: 1.65; }
 .archive-browser__toolbar { border: 0; padding: 0; }
 .archive-selector__panel { padding: 0; }
 .results-summary { color: var(--ink-muted); font: 500 .8125rem/1.5 var(--font-sans); margin: .875rem 0; }
+.quarter-page .results-summary { min-height: 1.5em; }
+.quarter-notice:not([hidden]) {
+  align-items: center;
+  background: var(--surface-selected);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  display: flex;
+  font-size: .875rem;
+  gap: .8rem;
+  justify-content: space-between;
+  line-height: 1.6;
+  margin-bottom: 1rem;
+  padding: .75rem;
+}
+.quarter-notice .button { flex: none; min-height: 44px; }
 .result-section { border: 0; margin: 0; padding: 0; }
 .result-section__header {
   position: absolute;

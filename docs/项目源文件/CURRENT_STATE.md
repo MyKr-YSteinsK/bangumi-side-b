@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-86 · 季度慢网浏览与恢复
+
+2026-12-12 · 源码 0.11.3 · [Issue #14](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/14)。接续 Plan-85 的 `c898642`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48932090018)）。等待完整资料时可搜索、筛选、切换视图和打开当前作品。失败后列表与详情都可重试，同一时间只有一个季度请求。成功响应按此刻的选择展示，保留筛选草稿与焦点。
+
+在 `c898642` 上用 Chromium 和 WebKit 复现 14 项异常。新增季度恢复 20 项通过，包含在双引擎相关回归 129 项中。完整 PWA 81 项、Chromium 冒烟 21 项、构建和版本等 97 项通过。统一浏览套件首轮 140 项通过、4 项试图操作手机全屏详情背后的搜索框。按手机退出后输入和桌面并列直接输入分开验证，8 项均通过，保留输入法、粘贴和连续检索断言。脚本最后调整前已开始的测试另用最终版本补跑 83 项通过，各组有重叠。对照见[改版复测](体验升级路线.md#改版复测)和[运行手册](RUNBOOK.md)。仅在回环服务上进行浏览器自动验证，未做真机测试、真实同步或 Pages 发布。交付与 CI 见 Issue 回执。
+
 ## Plan-85 · 作品详情与失败恢复
 
 2026-12-12 · 源码 0.11.2 · [Issue #13](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/13)。接续 Plan-84 的 `0be4bf7`（[三项 CI 一次通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48930420521)）。季度与档案统一详情排版、等待与返回栏，海报随正文滚动。档案同源请求失败可在原页面重试，取消或切换后旧请求不提交结果。本机离线范围无联网重试。

@@ -1743,7 +1743,8 @@
   });
   const rows = [...quarterRoot.querySelectorAll(".subject-row")];
   const rowByKey = new Map(rows.map((row) => [row.dataset.recordKey, row]));
-  let recordByKey = new Map();
+  let records = rows.map(cardRecord);
+  let recordByKey = new Map(records.map((record) => [record.key, record]));
   const sections = [...quarterRoot.querySelectorAll("[data-list-section]")];
   const scopePanel = quarterRoot.querySelector("[data-scope-panel]");
   const detailPanel = quarterRoot.querySelector("[data-detail-panel]");
@@ -1753,9 +1754,7 @@
   const noResults = quarterRoot.querySelector("[data-no-results]");
   const activeFilters = quarterRoot.querySelector("[data-active-filters]");
   const pager = quarterRoot.querySelector("[data-pager]");
-  let records = [];
-  let payload = null;
-  let loadError = false;
+  let phase = "idle";
   let pageSizeControl = null;
   let detailHistoryEntry = false;
   const workspace = window.BsbWorkspace.create(
@@ -1951,7 +1950,8 @@
       const text = window.innerWidth < 768
         ? `${result.total} / ${total} 部`
         : `${result.total} / ${total} 部 · 第 ${result.page} / ${result.pageCount} 页`;
-      if (summary.textContent !== text) summary.textContent = text;
+      const label = phase === "loading" ? `${result.total} 部 · 正在读取详情…` : text;
+      if (summary.textContent !== label) summary.textContent = label;
     }
     if (noResults && noResults.hidden !== (result.total !== 0)) {
       noResults.hidden = result.total !== 0;
@@ -2048,7 +2048,6 @@
   }
 
   function render({ suppressFocus = false } = {}) {
-    if (loadError) return;
     quarterRoot.dataset.viewMode = state.viewMode;
     const result = archive.applyPipeline(records, state);
     state.page = result.page;
@@ -2073,7 +2072,7 @@
   }
 
   function renderSearchResults() {
-    if (loadError || !search || state.query === search.value) return;
+    if (!search || state.query === search.value) return;
     const previousSelection = state.selectedOccurrence;
     state.query = search.value;
     state.page = 1;
@@ -2171,7 +2170,7 @@
       else setHash(record, replace, nextDetailHistoryEntry);
     }
     detailHistoryEntry = nextDetailHistoryEntry;
-    workspace.detail.showRecord(record);
+    showDetail(record);
     if (replace) {
       render({ suppressFocus });
     } else {
@@ -2415,31 +2414,100 @@
     });
   }
 
-  async function load() {
-    bindControls();
-    rows.forEach((row) => {
-      const image = row.querySelector(".subject-row__cover img");
-      archive.bindBrowseCover(image, row.querySelector(".subject-row__cover"));
+  // The generated rows already contain the browse projection. Full facts,
+  // cover URLs and descriptions always come from the versioned quarter file.
+  function cardRecord(row) {
+    const data = row.dataset;
+    return {
+      key: data.recordKey,
+      id: Number(data.subjectId),
+      quarter: data.quarter,
+      media: data.media.toUpperCase(),
+      appearance: data.appearance,
+      preferred_title: row.querySelector(".subject-row__title").textContent,
+      search: archive.normalize(data.searchText),
+      source: data.source,
+      allowed_tags: data.tags ? data.tags.split("|") : [],
+      score: data.score ? Number(data.score) : null,
+      rating_count: data.ratingCount ? Number(data.ratingCount) : null,
+      air_date: data.airDate || null,
+    };
+  }
+
+  function showDetail(record) {
+    if (phase === "ready") workspace.detail.showRecord(record);
+    else if (phase === "failed") workspace.detail.showError(record, load);
+    else workspace.detail.showLoading(record);
+  }
+
+  const notice = document.createElement("div");
+  notice.className = "quarter-notice";
+  notice.hidden = true;
+  notice.innerHTML = `<span role="status">暂时无法读取详情，可以继续浏览本季作品。</span>
+    <button type="button" class="button" data-quarter-retry>重新加载</button>`;
+  summary.after(notice);
+  notice.querySelector("button").addEventListener("click", () => {
+    search.focus({ preventScroll: true });
+    void load();
+  });
+
+  let pendingLink = Boolean(window.location.hash);
+  function presentQuarter() {
+    notice.hidden = phase !== "failed";
+    render();
+    if (state.selectedOccurrence) {
+      // Selection can change while the single shared request is in flight.
+      showDetail(recordByKey.get(state.selectedOccurrence));
+    } else if (pendingLink && state.workspaceMode === "scope") {
+      openHash();
+    }
+    pendingLink = false;
+  }
+
+  function matchesPage(payload, next, byKey) {
+    if (payload.quarter !== state.scope.value || next.length !== rows.length
+      || next.length !== byKey.size || !Array.isArray(payload.tv?.premiere)
+      || !Array.isArray(payload.tv?.continuing) || !Array.isArray(payload.movie?.premiere)) return false;
+    return next.every((record) => {
+      const row = rowByKey.get(record.key);
+      return row && record.key === archive.recordKey(record)
+        && record.media === row.dataset.media.toUpperCase()
+        && typeof record.preferred_title === "string" && record.preferred_title.trim();
     });
-    renderScope({ all: [], page: [], pageCount: 1, page: 1, total: 0 });
+  }
+
+  async function load() {
+    if (phase === "loading") return;
+    const first = phase === "idle";
+    phase = "loading";
+    const placeholder = first ? window.setTimeout(presentQuarter, 180) : null;
+    if (!first) presentQuarter();
     try {
       const response = await fetch(quarterRoot.dataset.dataUrl, { credentials: "same-origin" });
       if (!response.ok) throw new Error("data unavailable");
-      payload = await response.json();
-      records = archive.recordsFromQuarter(payload);
-      recordByKey = new Map(records.map((record) => [record.key, record]));
-      renderFilterPanel();
-      render();
-      archive.releaseBrowsePrepaint(quarterRoot, state.viewMode);
-      openHash();
+      const payload = await response.json();
+      const next = archive.recordsFromQuarter(payload);
+      const byKey = new Map(next.map((record) => [record.key, record]));
+      if (!matchesPage(payload, next, byKey)) throw new Error("quarter does not match the page");
+      records = next;
+      recordByKey = byKey;
+      phase = "ready";
     } catch {
-      loadError = true;
-      if (scopePanel) scopePanel.innerHTML = '<p class="workspace-panel__code">DATA UNAVAILABLE</p><h2>页面资料未完整生成</h2><p>建议重新 build。</p>';
+      phase = "failed";
     }
+    window.clearTimeout(placeholder);
+    presentQuarter();
+    if (phase === "ready") archive.releaseBrowsePrepaint(quarterRoot, state.viewMode);
   }
 
-  // Start the request first, then move the static cards only once. The JSON
-  // response must never restart the entrance while someone is reading.
+  // The saved first-paint style must not override a live grid switch while
+  // the data request is pending. Hydration still signals a complete payload.
+  quarterRoot.dataset.viewMode = state.viewMode;
+  delete document.documentElement.dataset.browseViewMode;
+  bindControls();
+  rows.forEach((row) => {
+    archive.bindBrowseCover(row.querySelector(".subject-row__cover img"), row.querySelector(".subject-row__cover"));
+  });
   void load();
   archive.playQuarterArrival(quarterRoot, rows);
 })();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import http.server
 import json
 import threading
@@ -16,6 +17,8 @@ import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
 
 from bgm_side_b import __version__
+from bgm_side_b.build.site_builder import _quarter_html
+from bgm_side_b.build.site_projection import QuarterProjection, SubjectProjection
 from bgm_side_b.repository import SubjectRepository
 from tests.test_site_builder import _build_fixture, _build_preview_fixture
 
@@ -531,6 +534,39 @@ def site_server_motion_large(unified_site_motion_large: Path) -> Iterator[str]:
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+def _route_quarter_rows(page: Page, site: Path, payload: dict) -> None:
+    """Facet and pager scenarios must change the static rows along with the JSON."""
+    def records(media: str, group: str) -> tuple[SubjectProjection, ...]:
+        return tuple(
+            SubjectProjection(
+                **{key: value for key, value in item.items() if key != "id"},
+                cover_hash=None,
+            )
+            for item in payload[media][group]
+        )
+
+    quarter = QuarterProjection(
+        payload["quarter"], records("tv", "premiere"), records("tv", "continuing"),
+        records("movie", "premiere"),
+    )
+    assets = tuple(
+        next(site.glob(f"assets/{pattern}")).relative_to(site).as_posix()
+        for pattern in ("app.*.css", "app.*.js", "pwa.*.js")
+    )
+    data = json.dumps(payload).encode("utf-8")
+    html = _quarter_html(
+        quarter, assets, data_revision=hashlib.sha256(data).hexdigest()
+    )
+    page.route(
+        "**/2026-07/index.html",
+        lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html),
+    )
+    page.route(
+        "**/data/quarters/2026-07.json*",
+        lambda route: route.fulfill(content_type="application/json", body=data),
+    )
 
 
 def _open_quarter(page: Page, root: str, viewport: tuple[int, int]) -> None:
@@ -2609,14 +2645,7 @@ def test_mobile_filter_workspace_keeps_facets_active_filters_and_scroll(
     ]
     page = chromium.new_page(viewport={"width": 390, "height": 844})
     page.set_default_timeout(8000)
-    page.route(
-        "**/data/quarters/2026-07.json*",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(payload),
-        ),
-    )
+    _route_quarter_rows(page, unified_site, payload)
     _open_quarter(page, site_server, (390, 844))
     page.locator("[data-quarter-layout] .master-pane").evaluate(
         "node => { node.style.minHeight = '2200px'; node.style.paddingTop = '900px'; }"
@@ -3185,14 +3214,7 @@ def test_query_and_media_changes_close_detail_outside_current_result(
     ]
     page = chromium.new_page(viewport={"width": 1440, "height": 900})
     page.set_default_timeout(8000)
-    page.route(
-        "**/data/quarters/2026-07.json*",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(payload),
-        ),
-    )
+    _route_quarter_rows(page, unified_site, payload)
     _open_quarter(page, site_server, (1440, 900))
     page.locator('[data-subject-id="101"] [data-open-subject]').click()
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
@@ -3460,12 +3482,7 @@ def test_shared_pagination_tokens_are_compact_and_deterministic(
         {**quarter_base, "subject_id": 3000 + index}
         for index in range(160)
     ]
-    page.route(
-        "**/data/quarters/2026-07.json*",
-        lambda route: route.fulfill(
-            status=200, content_type="application/json", body=json.dumps(quarter)
-        ),
-    )
+    _route_quarter_rows(page, unified_site, quarter)
     page.goto(f"{site_server}/2026-07/index.html")
     page.wait_for_function(
         "document.querySelector('[data-results-summary]')"
@@ -3523,14 +3540,7 @@ def test_quarter_filters_are_media_local_and_normalized(
     ]
     page = chromium.new_page(viewport={"width": 1440, "height": 900})
     page.set_default_timeout(8000)
-    page.route(
-        "**/data/quarters/2026-07.json*",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(payload),
-        ),
-    )
+    _route_quarter_rows(page, unified_site, payload)
     _open_quarter(page, site_server, (1440, 900))
 
     page.locator("[data-filter-toggle]").click()
@@ -3660,14 +3670,7 @@ def test_filter_options_wrap_and_selected_chip_survives_option_search(
         _facet_record(base, 101, "source-a", "tag-a"),
         _facet_record(base, 301, "source-b", "tag-b"),
     ]
-    page.route(
-        "**/data/quarters/2026-07.json*",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(payload),
-        ),
-    )
+    _route_quarter_rows(page, unified_site, payload)
     _open_quarter(page, site_server, (390, 844))
     page.locator("[data-filter-toggle]").click()
     group = page.locator(".filter-group").first
@@ -4773,18 +4776,20 @@ def test_quarter_and_archive_details_show_all_aliases_and_search_them(
 
 
 @pytest.mark.parametrize("page_kind", ["quarter", "archive"])
+@pytest.mark.parametrize("width", [390, 1280])
 def test_search_input_paste_rapid_changes_and_ime_commit(
     preview_browser: Browser,
     site_server_mixed: str,
     page_kind: str,
+    width: int,
 ) -> None:
     page = preview_browser.new_page(
-        service_workers="block", viewport={"width": 390, "height": 844},
+        service_workers="block", viewport={"width": width, "height": 844},
         reduced_motion="reduce",
     )
     page.set_default_timeout(8000)
     if page_kind == "quarter":
-        _open_quarter(page, site_server_mixed, (390, 844))
+        _open_quarter(page, site_server_mixed, (width, 844))
     else:
         page.goto(f"{site_server_mixed}/archive/index.html?year=2026")
         page.wait_for_function(
@@ -4834,6 +4839,20 @@ def test_search_input_paste_rapid_changes_and_ime_commit(
 
     page.locator('[data-subject-id="303"] [data-open-subject]').first.click()
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
+    if width < 768:
+        # A mobile detail owns the keyboard until dismissed. On desktop,
+        # typing directly into the adjacent search must still close it.
+        assert page.locator(".master-pane").evaluate("node => node.inert")
+        search.evaluate("node => node.focus()")
+        assert search.input_value() == "Original 303"
+        assert not search.evaluate("node => node === document.activeElement")
+        page.keyboard.press("Escape")
+        page.wait_for_function(
+            "!document.querySelector('.master-pane').inert && !location.hash"
+        )
+        assert stable_row.evaluate("row => row.contains(document.activeElement)")
+    else:
+        assert not page.locator(".master-pane").evaluate("node => node.inert")
     search.fill("999999")
     search.fill("101")
     assert page.locator("[data-detail-panel]").is_hidden()

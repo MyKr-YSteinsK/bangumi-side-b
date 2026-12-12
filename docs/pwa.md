@@ -83,13 +83,19 @@ quarter references.
 
 ## Settings interaction contract
 
-Downloading is a nonblocking page task. Progress ticks update the current queue
-row and, when needed, its quarter status; they do not rerender every Settings
-section. Metadata notifications carry scopes so app, storage, quarter, queue,
-and selector areas can refresh independently. A coalescing scheduler and
-revision token prevent an older asynchronous read from replacing newer DOM.
-Selectors, menus, and the user's focus remain mounted while unrelated progress
-changes arrive.
+Settings subscribes before requesting the public archive index. Local quarter
+metadata and the persisted queue can render independently of the network.
+Only a validated index supplies new bulk selections. Reconnecting starts an
+index refresh without holding up queue recovery. An offline transition
+invalidates the pending response. A local quarter outside the public index
+remains individually manageable.
+
+Each settings section coalesces notifications per frame. At most one read per
+section is in flight. A new notification during that read invalidates its
+result and schedules a fresh read. Slow or failed reads stay local to the
+affected section. Progress updates leave unrelated quarter rows and the
+selector mounted. The queue's controls stay mounted while its state is
+unchanged, and unchanged error details retain their disclosure state.
 
 The ordinary UI uses `未下载`, `下载中 N%`, `已暂停`, `等待网络`, `下载未完成`,
 `已下载`, and `有更新`. Service Worker capability details and raw incomplete

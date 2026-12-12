@@ -838,7 +838,7 @@ def test_service_worker_controls_pages_prefix_and_serves_shell_offline(
 
     context.set_offline(True)
     page.reload()
-    assert page.get_by_role("heading", name="设置").is_visible()
+    assert page.get_by_role("heading", name="设置", exact=True, level=1).is_visible()
     page.goto(f"{pwa_server}/archive/index.html")
     assert page.get_by_role("heading", name="播出档案").is_visible()
     context.close()
@@ -941,7 +941,7 @@ def test_service_worker_registration_failure_keeps_online_page_and_blocks_downlo
     page.wait_for_function(
         "window.BsbPwa?.capabilityState() === 'registration-failed'"
     )
-    assert page.get_by_role("heading", name="设置").is_visible()
+    assert page.get_by_role("heading", name="设置", exact=True, level=1).is_visible()
     assert page.get_by_text("registration failed").is_visible()
     rejected = page.evaluate(
         "async () => {"
@@ -3453,8 +3453,22 @@ def test_pause_resume_and_network_recovery_keep_queue_state(
     assert page.evaluate(
         "async () => (await window.BsbPwa.currentQueue()).state"
     ) == "waiting-network"
+    page.evaluate("""
+      () => {
+        const original = window.fetch.bind(window);
+        window.fetch = async (...args) => {
+          if (String(args[0]).endsWith("archive-index.json")) {
+            await new Promise(r => window.releaseIndex = r);
+          }
+          return original(...args);
+        };
+      }
+    """)
     context.set_offline(False)
+    page.wait_for_function("!!window.releaseIndex")
     _wait_for_queue(page, 1)
+    page.evaluate("releaseIndex()")
+    page.locator("[data-start-queue]:enabled").wait_for()
     assert page.evaluate(
         "async () => (await window.BsbPwa.getQuarterState('2026-07')).status"
     ) == "COMPLETE"
@@ -3732,6 +3746,102 @@ def test_settings_reports_storage_and_controls_quarter_downloads(
     context.close()
 
 
+def test_settings_ready_button_survives_pending_quarter_read(
+    chromium: Browser, pwa_server: str,
+) -> None:
+    context = chromium.new_context()
+    page = context.new_page()
+    page.add_init_script("""
+      const sw = navigator.serviceWorker;
+      const register = sw.register.bind(sw);
+      const registration = new Promise(r => window.beginRegistration = r);
+      sw.register = async (...args) => {
+        await registration;
+        return register(...args);
+      };
+      const keys = Cache.prototype.keys;
+      const barrier = new Promise(r => window.finishRead = r);
+      Cache.prototype.keys = async function(...args) {
+        if (window.BsbPwa?.capabilityState() === 'ready') {
+          window.readPending = true;
+          await barrier;
+        }
+        return keys.apply(this, args);
+      };
+    """)
+    try:
+        page.goto(f"{pwa_server}/settings/index.html")
+        start = page.locator("[data-start-queue]")
+        start.wait_for()
+        assert start.is_disabled()
+        trigger = page.locator("[data-queue-kind] .select-trigger")
+        trigger.press("Enter")
+        page.evaluate("beginRegistration()")
+        page.wait_for_function("window.readPending")
+        page.evaluate("window.dispatchEvent(new Event('beforeinstallprompt'))")
+        page.locator("[data-start-queue]:enabled").wait_for(timeout=2500)
+        assert trigger.evaluate("el => document.activeElement === el")
+        assert trigger.get_attribute("aria-expanded") == "true"
+        page.evaluate("finishRead()")
+        trigger.press("Escape")
+        start.click()
+        _wait_for_queue(page, 1)
+        queue = page.evaluate("BsbPwa.currentQueue()")
+        assert queue["succeeded"] == ["2026-07"]
+    finally:
+        context.close()
+
+
+def test_settings_local_quarter_menu_survives_late_index_and_offline(
+    chromium: Browser, pwa_server: str,
+) -> None:
+    context = chromium.new_context()
+    page = context.new_page()
+    url = f"{pwa_server}/settings/index.html"
+    try:
+        page.goto(url)
+        _wait_for_pwa_startup_queue_quiescent(page)
+        page.wait_for_function("!!navigator.serviceWorker.controller")
+        page.evaluate("BsbPwa.enqueue(['2026-07'])")
+        _wait_for_queue(page, 1)
+        page.add_init_script("""
+          const original = window.fetch.bind(window);
+          window.fetch = async (...args) => {
+            if (String(args[0]).endsWith("archive-index.json")) {
+              await new Promise(r => window.finishIndex = r);
+            }
+            return original(...args);
+          };
+        """)
+        page.reload()
+        page.wait_for_function("!!window.finishIndex")
+        july = page.locator('[data-offline-quarter="2026-07"]')
+        menu = july.locator("[data-quarter-action]")
+        menu.wait_for(timeout=2200)
+        menu.press("Enter")
+        view = july.get_by_role("link", name="查看季度")
+        view.focus()
+        view.evaluate("el => el.dataset.original = '1'")
+        page.evaluate("finishIndex()")
+        page.wait_for_function(
+            "document.querySelectorAll('[data-offline-quarter]').length === 2"
+        )
+        assert view.evaluate(
+            "el => el.dataset.original === '1' && document.activeElement === el"
+        )
+        context.set_offline(True)
+        page.wait_for_function(
+            "document.querySelector('[data-settings-index]')"
+            "?.textContent.includes('离线')"
+        )
+        assert view.is_visible()
+        view.press("Enter")
+        page.locator('[data-subject-id="101"]').first.wait_for()
+        assert page.url == f"{pwa_server}/2026-07/index.html"
+    finally:
+        context.close()
+
+
 def test_settings_progress_keeps_selector_identity_focus_and_skips_storage_refresh(
     chromium: Browser,
     pwa_server: str,
@@ -3794,6 +3904,20 @@ def test_settings_progress_keeps_selector_identity_focus_and_skips_storage_refre
     assert trigger.get_attribute("data-identity-marker") == "stable"
     assert trigger.evaluate("node => document.activeElement === node")
     assert page.locator('[data-queue-kind] [role="listbox"]').is_visible()
+    trigger.press("Escape")
+    resume = page.locator("[data-queue-resume]")
+    resume.focus()
+    page.evaluate(
+        "generation => BsbPwa.__updateQuarterDownloadState("
+        "'2026-07', generation, () => ({progress: {quarter: '2026-07', "
+        "verified_resources: 4, total_resources: 10, verified_bytes: 40, "
+        "total_bytes: 100}}))",
+        generation,
+    )
+    page.wait_for_function(
+        "document.querySelector('[data-queue-progress]')?.textContent.includes('40%')"
+    )
+    assert resume.evaluate("node => document.activeElement === node")
     assert page.evaluate("window.__estimateCalls") == estimate_calls
     context.close()
 
@@ -4049,7 +4173,7 @@ def test_downloaded_quarter_is_complete_offline_and_undownloaded_redirects(
     page.locator("[data-search]").fill("Original 101")
     assert "1 / 1" in page.locator("[data-results-summary]").inner_text()
     page.goto(f"{pwa_server}/settings/index.html")
-    assert page.get_by_role("heading", name="设置").is_visible()
+    assert page.get_by_role("heading", name="设置", exact=True, level=1).is_visible()
     downloaded = page.locator('[data-offline-quarter="2026-07"]').get_by_text(
         "已下载"
     )
@@ -4058,7 +4182,7 @@ def test_downloaded_quarter_is_complete_offline_and_undownloaded_redirects(
 
     page.goto(f"{pwa_server}/2026-04/index.html")
     page.wait_for_url(f"{pwa_server}/settings/index.html")
-    assert page.get_by_role("heading", name="设置").is_visible()
+    assert page.get_by_role("heading", name="设置", exact=True, level=1).is_visible()
     context.close()
 
 
@@ -4933,7 +5057,7 @@ def test_waiting_shell_survives_page_gc_and_activation_cleans_pending_metadata(
     assert pending_count == 0
     context.set_offline(True)
     page.goto(f"{update_server}/settings/index.html")
-    assert page.get_by_role("heading", name="设置").is_visible()
+    assert page.get_by_role("heading", name="设置", exact=True, level=1).is_visible()
     context.close()
 
 

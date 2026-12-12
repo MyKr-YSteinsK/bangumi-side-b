@@ -1746,65 +1746,52 @@
   }
 
   let archiveIndex = null;
-  let knownOfflineQuarters = [];
+  let indexStatus = "loading";
+  let indexRequest = null;
   let persistenceResult = null;
   const settingsSelection = { kind: "current", year: "", from: "", to: "" };
+  const sections = {
+    app: ["app", renderAppSettings],
+    storage: ["storage", renderStorageSettings],
+    quarter: ["quarters", renderQuarterSettings],
+    queue: ["queue", renderQueue],
+    selector: ["selector", renderQueueSelector],
+  };
   const settingsDirty = new Set();
-  const settingsWaiters = [];
-  let settingsRevision = 0;
-  let settingsRenderScheduled = false;
-  let settingsRenderActive = false;
+  const settingsBusy = new Set();
+  let settingsFrame = false;
 
-  function settingsRoot() {
-    return document.querySelector("[data-pwa-settings]");
-  }
-
-  function settingsAreas(value) {
-    if (!value) return new Set(SETTINGS_AREAS);
-    const values = Array.isArray(value) ? value : value.areas;
-    if (!Array.isArray(values)) return new Set(SETTINGS_AREAS);
-    return new Set(values.filter((area) => SETTINGS_AREAS.includes(area)));
-  }
-
-  function scheduleSettingsRender() {
-    if (settingsRenderScheduled || settingsRenderActive) return;
-    settingsRenderScheduled = true;
-    const schedule = window.requestAnimationFrame || ((callback) => window.setTimeout(callback, 0));
-    schedule(() => { void flushSettingsRender(); });
-  }
-
-  async function flushSettingsRender() {
-    settingsRenderScheduled = false;
-    settingsRenderActive = true;
-    const root = settingsRoot();
-    const areas = new Set(settingsDirty);
-    settingsDirty.clear();
-    const revision = settingsRevision;
-    if (root && areas.size) {
-      await Promise.all([
-        areas.has("app") ? renderAppSettings(root.querySelector("[data-settings-app]"), revision) : null,
-        areas.has("storage") ? renderStorageSettings(root.querySelector("[data-settings-storage]"), revision) : null,
-        areas.has("quarter") ? renderQuarterSettings(root.querySelector("[data-settings-quarters]"), revision) : null,
-        areas.has("queue") ? renderQueue(root.querySelector("[data-settings-queue]"), revision) : null,
-      ]);
-      if (revision === settingsRevision && areas.has("selector")) {
-        renderQueueSelector(root.querySelector("[data-settings-selector]"));
-      }
-    }
-    settingsRenderActive = false;
-    if (settingsDirty.size) {
-      scheduleSettingsRender();
-      return;
-    }
-    const waiters = settingsWaiters.splice(0);
-    waiters.forEach((resolve) => resolve());
-  }
-
+  // A slow read can defer its own section only. Coalesce notifications while
+  // it runs and never commit a result superseded by another read of that area.
   function renderSettings(areas = SETTINGS_AREAS) {
-    for (const area of settingsAreas(areas)) settingsDirty.add(area);
-    settingsRevision += 1;
-    scheduleSettingsRender();
-    return new Promise((resolve) => settingsWaiters.push(resolve));
+    for (const area of areas) settingsDirty.add(area);
+    if (settingsFrame) return;
+    settingsFrame = true;
+    requestAnimationFrame(() => {
+      settingsFrame = false;
+      for (const area of settingsDirty) {
+        if (!settingsBusy.has(area)) void refreshSection(area);
+      }
+    });
+  }
+
+  async function refreshSection(area) {
+    settingsDirty.delete(area);
+    settingsBusy.add(area);
+    const [key, render] = sections[area];
+    const container = document.querySelector(`[data-settings-${key}]`);
+    try {
+      if (container) await render(container);
+    } catch {
+      if (settingsDirty.has(area) || !container || container.querySelector("[data-settings-retry]")) return;
+      container.innerHTML = `<div class="settings-feedback">
+        <span role="status">这部分资料暂时无法读取。</span>
+        <button class="button" type="button" data-settings-retry>重新读取</button></div>`;
+      container.querySelector("[data-settings-retry]").onclick = () => renderSettings([area]);
+    } finally {
+      settingsBusy.delete(area);
+      if (settingsDirty.has(area)) renderSettings([area]);
+    }
   }
 
   function escapeHtml(value) {
@@ -1825,17 +1812,12 @@
   }
 
   function publicQuarterLabels() {
+    if (!["ready", "loading"].includes(indexStatus)) return [];
     const labels = Array.isArray(archiveIndex?.quarters) ? archiveIndex.quarters
       .map((item) => item?.quarter)
       .filter((label) => QUARTER.test(label || ""))
       : [];
     return [...new Set(labels)].sort().reverse();
-  }
-
-  function displayOfflineQuarterLabels() {
-    return [...new Set([...publicQuarterLabels(), ...knownOfflineQuarters])]
-      .sort()
-      .reverse();
   }
 
   function years() {
@@ -1870,7 +1852,7 @@
     return labels;
   }
 
-  async function renderAppSettings(container, revision = settingsRevision) {
+  async function renderAppSettings(container) {
     if (!container) return;
     const hasSupport = supported();
     const controlled = Boolean(navigator.serviceWorker?.controller);
@@ -1878,7 +1860,6 @@
     const retryHtml = capabilityState === "registration-failed"
       ? `<p class="settings-note">${escapeHtml(registrationError || "Service Worker registration failed")}</p><button type="button" class="button button--ink" data-retry-service-worker>重试离线能力</button>`
       : "";
-    if (revision !== settingsRevision) return;
     container.innerHTML = `
       <dl class="settings-facts">
         <div><dt>PWA</dt><dd>${hasSupport ? "supported" : "unavailable"}</dd></div>
@@ -1890,24 +1871,25 @@
     `;
     container.querySelector("[data-install-app]")?.addEventListener("click", async () => {
       await promptInstall();
-      await renderSettings(["app"]);
+      renderSettings(["app"]);
     });
     container.querySelector("[data-retry-service-worker]")?.addEventListener("click", async (event) => {
       const button = event.currentTarget;
       button.disabled = true;
       await retryServiceWorkerRegistration();
-      await renderSettings(["app"]);
+      renderSettings(["app"]);
     });
   }
 
-  async function renderStorageSettings(container, revision = settingsRevision) {
+  async function renderStorageSettings(container) {
     if (!container) return;
     let estimate = null;
+    let failed = false;
     let persisted = "unsupported";
     try {
       estimate = await navigator.storage?.estimate?.();
     } catch {
-      estimate = null;
+      failed = true;
     }
     try {
       if (navigator.storage?.persisted) {
@@ -1916,18 +1898,21 @@
     } catch {
       persisted = "unsupported";
     }
-    if (revision !== settingsRevision) return;
-    const estimateHtml = estimate
+    if (settingsDirty.has("storage")) return;
+    const estimateHtml = failed
+      ? '<div class="settings-feedback"><span role="status">暂时无法估算存储空间。</span><button class="button" type="button" data-estimate-retry>重新估算</button></div>'
+      : estimate
       ? `<dl class="settings-facts"><div><dt>Usage</dt><dd>${formatBytes(estimate.usage)}</dd></div><div><dt>Quota</dt><dd>${formatBytes(estimate.quota)}</dd></div></dl>`
       : '<p class="settings-note">浏览器未提供存储估算</p>';
     container.innerHTML = `${estimateHtml}<p class="settings-note">Persistent storage: <strong>${persistenceResult || persisted}</strong></p>${navigator.storage?.persist ? '<button type="button" class="button" data-request-persistence>申请持久存储</button>' : ""}`;
+    container.querySelector("[data-estimate-retry]")?.addEventListener("click", () => renderSettings(["storage"]));
     container.querySelector("[data-request-persistence]")?.addEventListener("click", async () => {
       try {
         persistenceResult = await navigator.storage.persist() ? "granted" : "not granted";
       } catch {
         persistenceResult = "unsupported";
       }
-      await renderSettings(["storage"]);
+      renderSettings(["storage"]);
     });
   }
 
@@ -1977,21 +1962,44 @@
     return `移除 ${quarter} 的离线缓存？`;
   }
 
-  async function renderQuarterSettings(container, revision = settingsRevision) {
-    if (!container) return;
+  async function renderQuarterSettings(container) {
     const states = await listQuarterStates();
-    knownOfflineQuarters = states.map((state) => state.quarter);
+    if (settingsDirty.has("quarter")) return;
     const stateByQuarter = new Map(states.map((state) => [state.quarter, state]));
-    const labels = displayOfflineQuarterLabels();
-    if (revision !== settingsRevision) return;
+    const labels = [...new Set([...publicQuarterLabels(), ...stateByQuarter.keys()])].sort().reverse();
     if (!labels.length) {
-      container.innerHTML = '<p class="settings-note">当前没有可公开季度。</p>';
+      container.innerHTML = '<p class="settings-note">本机还没有保存的季度。</p>';
       return;
     }
-    container.innerHTML = `<div class="offline-quarter-list">${labels.map((quarter) => {
+    let list = container.querySelector(".offline-quarter-list");
+    if (!list) {
+      list = document.createElement("div");
+      list.className = "offline-quarter-list";
+      container.replaceChildren(list);
+    }
+    // Both lists are sorted. Insert missing rows without detaching an active
+    // menu, even when new public quarters are added ahead of it.
+    const wanted = new Set(labels);
+    for (const row of [...list.children]) {
+      if (!wanted.has(row.dataset.offlineQuarter)) row.remove();
+    }
+    let cursor = list.firstElementChild;
+    for (const quarter of labels) {
       const state = stateByQuarter.get(quarter) || initialQuarterState(quarter);
       const view = quarterView(state);
       const canDownload = capabilityState === "ready";
+      let row = cursor;
+      if (row?.dataset.offlineQuarter === quarter) {
+        cursor = row.nextElementSibling;
+      } else {
+        row = document.createElement("article");
+        row.className = "offline-quarter";
+        row.dataset.offlineQuarter = quarter;
+        list.insertBefore(row, cursor);
+      }
+      const signature = JSON.stringify([view.status, state.error, view.status !== "COMPLETE" && canDownload]);
+      if (row.viewSignature === signature) continue;
+      row.viewSignature = signature;
       const action = view.status === "COMPLETE"
         ? actionLabel(view.status)
         : canDownload ? actionLabel(view.status) : "离线不可用";
@@ -2004,15 +2012,10 @@
             <button type="button" class="button" data-quarter-remove>移除离线资料</button>
           </div>`
         : "";
-      return `<article class="offline-quarter" data-offline-quarter="${quarter}">
+      row.innerHTML = `
         <div><strong>${quarter}</strong><span>${statusLabel(view.status)}</span>${state.error ? `<small>${escapeHtml(state.error)}</small>` : ""}</div>
         <div class="offline-quarter__actions"><button type="button" class="button" data-quarter-action="${action}" aria-haspopup="${view.status === "COMPLETE" ? "menu" : "false"}" ${view.status !== "COMPLETE" && !canDownload ? "disabled" : ""}>${action}</button>${completeMenu}${view.status !== "COMPLETE" && removable ? `<button type="button" class="button" data-quarter-remove>${removeLabel(view.status)}</button>` : ""}</div>
-      </article>`;
-    }).join("")}</div>`;
-    container.querySelectorAll("[data-offline-quarter]").forEach((row) => {
-      const quarter = row.dataset.offlineQuarter;
-      const state = stateByQuarter.get(quarter) || initialQuarterState(quarter);
-      const view = quarterView(state);
+      `;
       row.querySelector("[data-quarter-action]")?.addEventListener("click", async () => {
         if (view.status === "COMPLETE") {
           const menu = row.querySelector("[data-quarter-menu]");
@@ -2028,11 +2031,11 @@
         } catch (error) {
           window.alert(shortError(error));
         }
-        await renderSettings(["quarter", "queue"]);
+        renderSettings(["quarter", "queue"]);
       });
       row.querySelector("[data-quarter-check]")?.addEventListener("click", async () => {
         await detectUpdates();
-        await renderSettings(["quarter"]);
+        renderSettings(["quarter"]);
       });
       row.querySelector("[data-quarter-remove]")?.addEventListener("click", async () => {
         if (!window.confirm(removeConfirmation(quarter, view.status))) return;
@@ -2041,83 +2044,85 @@
         } catch (error) {
           window.alert(shortError(error));
         }
-        await renderSettings(["quarter"]);
+        renderSettings(["quarter"]);
       });
-    });
+    }
   }
 
   function renderQueueSelector(container) {
-    if (!container) return;
-    for (const destroy of container.__bsbListboxDestroyers || []) destroy();
-    container.__bsbListboxDestroyers = [];
-    const availableYears = years();
-    if (!settingsSelection.year) settingsSelection.year = availableYears[0] || "";
-    if (!settingsSelection.from) settingsSelection.from = availableYears.at(-1) || "";
-    if (!settingsSelection.to) settingsSelection.to = availableYears[0] || "";
-    const labels = selectedQueueLabels();
-    container.innerHTML = `<div class="queue-selector">
-      <label>范围<div data-queue-kind aria-label="范围"></div></label>
-      <label data-queue-year ${settingsSelection.kind === "year" ? "" : "hidden"}>年份<div data-queue-year-value aria-label="年份"></div></label>
-      <div class="queue-range" data-queue-range ${settingsSelection.kind === "range" ? "" : "hidden"}>
-        <label>从<div data-queue-from aria-label="起始年份"></div></label><label>到<div data-queue-to aria-label="结束年份"></div></label>
-      </div>
-      <p class="queue-preview"><strong>${labels.length}</strong> 个季度 · newest → oldest</p>
-      <button type="button" class="button button--ink" data-start-queue ${!labels.length || !navigator.onLine || capabilityState !== "ready" ? "disabled" : ""}>加入下载队列</button>
-    </div>`;
-    const yearsOptions = availableYears.map((year) => ({ value: String(year), label: String(year) }));
-    const controls = [];
-    controls.push(window.BsbListbox?.create(container.querySelector("[data-queue-kind]"), {
-      label: "范围",
-      options: [
-        { value: "current", label: "当前季度" },
-        { value: "year", label: "指定年份" },
-        { value: "range", label: "年份范围" },
-        { value: "all", label: "全部季度" },
-      ],
-      value: settingsSelection.kind,
-      onChange: (value) => {
-        settingsSelection.kind = value;
-        renderSettings(["selector"]);
-      },
-    }));
-    controls.push(window.BsbListbox?.create(container.querySelector("[data-queue-year-value]"), {
-      label: "年份",
-      options: yearsOptions,
-      value: settingsSelection.year,
-      onChange: (value) => {
-        settingsSelection.year = value;
-        renderSettings(["selector"]);
-      },
-    }));
-    controls.push(window.BsbListbox?.create(container.querySelector("[data-queue-from]"), {
-      label: "起始年份",
-      options: yearsOptions,
-      value: settingsSelection.from,
-      onChange: (value) => {
-        settingsSelection.from = value;
-        renderSettings(["selector"]);
-      },
-    }));
-    controls.push(window.BsbListbox?.create(container.querySelector("[data-queue-to]"), {
-      label: "结束年份",
-      options: yearsOptions,
-      value: settingsSelection.to,
-      onChange: (value) => {
-        settingsSelection.to = value;
-        renderSettings(["selector"]);
-      },
-    }));
-    container.__bsbListboxDestroyers = controls.filter(Boolean).map((control) => control.destroy);
-    container.querySelector("[data-start-queue]")?.addEventListener("click", async () => {
-      await enqueue(selectedQueueLabels());
-      await renderSettings(["queue", "quarter"]);
-    });
+    const start = container.querySelector("[data-start-queue]");
+    if (indexStatus === "loading" && start) {
+      start.disabled = true;
+      return;
+    }
+    const availableYears = indexStatus === "ready" ? years() : [];
+    if (!availableYears.length) {
+      for (const control of container.controls || []) control.destroy();
+      container.controls = null;
+      container.innerHTML = '<p class="settings-note">读取到可用季度后，可按年份或范围批量下载。</p>';
+      return;
+    }
+    for (const key of ["year", "from", "to"]) {
+      if (!availableYears.includes(settingsSelection[key])) {
+        settingsSelection[key] = key === "from" ? availableYears.at(-1) : availableYears[0];
+      }
+    }
+    const signature = availableYears.join(",");
+    if (!container.controls || container.dataset.years !== signature) {
+      for (const control of container.controls || []) control.destroy();
+      container.dataset.years = signature;
+      container.innerHTML = `<div class="queue-selector">
+        <label>范围<div data-queue-kind></div></label>
+        <label data-queue-year>年份<div data-queue-year-value></div></label>
+        <div class="queue-range" data-queue-range>
+          <label>从<div data-queue-from></div></label><label>到<div data-queue-to></div></label>
+        </div>
+        <p class="queue-preview"><strong></strong> 个季度 · 从新到旧</p>
+        <button type="button" class="button button--ink" data-start-queue>加入下载队列</button>
+      </div>`;
+      const yearOptions = availableYears.map(value => ({ value, label: value }));
+      const create = (key, label, options = yearOptions) => {
+        const field = key === "year" ? "year-value" : key;
+        const node = container.querySelector(`[data-queue-${field}]`);
+        node.setAttribute("aria-label", label);
+        return window.BsbListbox.create(node, {
+          label, options, value: settingsSelection[key],
+          onChange(value) {
+            settingsSelection[key] = value;
+            renderSettings(["selector"]);
+          },
+        });
+      };
+      container.controls = [
+        create("kind", "范围", [
+          { value: "current", label: "当前季度" },
+          { value: "year", label: "指定年份" },
+          { value: "range", label: "年份范围" },
+          { value: "all", label: "全部季度" },
+        ]),
+        create("year", "年份"), create("from", "起始年份"), create("to", "结束年份"),
+      ];
+      container.querySelector("[data-start-queue]").onclick = async () => {
+        if (indexStatus !== "ready" || !navigator.onLine || capabilityState !== "ready") return;
+        try {
+          await enqueue(selectedQueueLabels());
+        } catch (error) {
+          window.alert(shortError(error));
+        }
+        renderSettings(["queue", "quarter"]);
+      };
+    }
+    container.querySelector("[data-queue-year]").hidden = settingsSelection.kind !== "year";
+    container.querySelector("[data-queue-range]").hidden = settingsSelection.kind !== "range";
+    const count = selectedQueueLabels().length;
+    container.querySelector(".queue-preview strong").textContent = count;
+    container.querySelector("[data-start-queue]").disabled = !count || !navigator.onLine || capabilityState !== "ready";
   }
 
-  async function renderQueue(container, revision = settingsRevision) {
+  async function renderQueue(container) {
     if (!container) return;
     const queue = await currentQueue();
-    if (revision !== settingsRevision) return;
+    if (settingsDirty.has("queue")) return;
     const progress = queue.progress;
     const succeeded = queue.succeeded || queue.completed || [];
     const failed = queue.failed || [];
@@ -2138,7 +2143,7 @@
       : 0;
     const progressHtml = progress
       ? `<div class="queue-progress" data-queue-progress>
-          <div class="queue-progress__label"><strong>${queue.current || "下载任务"}</strong><span>${progressPercent}%</span></div>
+          <div class="queue-progress__label"><strong>${escapeHtml(queue.current || "下载任务")}</strong><span>${progressPercent}%</span></div>
           <progress max="100" value="${progressPercent}" aria-label="下载进度">${progressPercent}%</progress>
           <p>${progress.verified_resources} / ${progress.total_resources} 个资源<br>${formatBytes(progress.verified_bytes)} / ${formatBytes(progress.total_bytes)}</p>
         </div>`
@@ -2149,44 +2154,82 @@
     const errorsHtml = queue.errors.length
       ? `<details class="queue-errors"><summary>查看错误详情（${queue.errors.length}）</summary><ul>${queue.errors.map((error) => `<li><strong>${escapeHtml(error.quarter)}</strong> · ${escapeHtml(error.stage)} · ${escapeHtml(error.summary)}</li>`).join("")}</ul></details>`
       : "";
-    container.innerHTML = `<div class="queue-status">
-      <p><strong>${stateLabel}</strong>${queue.current ? ` · ${queue.current}` : ""}</p>
+    let status = container.querySelector(".queue-status");
+    if (!status) {
+      container.innerHTML = `<div class="queue-status"><div data-queue-summary></div>
+        <div data-queue-errors></div><div class="queue-actions"></div></div>`;
+      status = container.firstElementChild;
+    }
+    status.querySelector("[data-queue-summary]").innerHTML = `
+      <p><strong>${escapeHtml(stateLabel)}</strong>${queue.current ? ` · ${escapeHtml(queue.current)}` : ""}</p>
       ${progressHtml}
       <p>成功 ${succeeded.length} · 失败 ${failed.length} / ${queue.labels.length} 个季度</p>
-      ${failureHtml}
-      ${errorsHtml}
-      <div class="queue-actions">
+      ${failureHtml}`;
+    if (status.errorsHtml !== errorsHtml) {
+      status.querySelector("[data-queue-errors]").innerHTML = errorsHtml;
+      status.errorsHtml = errorsHtml;
+    }
+    if (status.dataset.state === queue.state) return;
+    status.dataset.state = queue.state;
+    status.querySelector(".queue-actions").innerHTML = `
         ${["downloading", "waiting-network"].includes(queue.state) ? '<button type="button" class="button" data-queue-pause>暂停</button>' : ""}
         ${queue.state === "paused" ? '<button type="button" class="button button--ink" data-queue-resume>继续</button>' : ""}
         ${["downloading", "waiting-network", "waiting-service-worker", "paused"].includes(queue.state) ? '<button type="button" class="button" data-queue-cancel>取消</button>' : ""}
-      </div></div>`;
+      `;
     container.querySelector("[data-queue-pause]")?.addEventListener("click", pauseQueue);
     container.querySelector("[data-queue-resume]")?.addEventListener("click", resumeQueue);
     container.querySelector("[data-queue-cancel]")?.addEventListener("click", cancelQueue);
   }
 
-  async function initializeSettings() {
+  function initializeSettings() {
     const root = document.querySelector("[data-pwa-settings]");
     if (!root) return;
-    await loadArchiveIndex(root.dataset.archiveIndexUrl);
-    subscribe((event) => renderSettings(event));
-    await renderSettings();
-    // Startup capability/queue notifications can supersede the first render
-    // before its selector area is committed. Render the selector once after
-    // the initial settings barrier so it cannot remain on the loading shell.
-    renderQueueSelector(root.querySelector("[data-settings-selector]"));
+    subscribe(({ areas }) => renderSettings(areas));
+    root.querySelector("[data-index-retry]").onclick = () => {
+      if (indexStatus === "failed") void loadArchiveIndex(root);
+    };
+    renderSettings();
+    void loadArchiveIndex(root);
   }
 
-  async function loadArchiveIndex(url) {
-    if (!url || !navigator.onLine) return false;
+  function setIndexStatus(root, status) {
+    indexStatus = status;
+    const notice = root.querySelector("[data-settings-index]");
+    const hint = notice.querySelector('[role="status"]');
+    const retry = notice.querySelector("[data-index-retry]");
+    const message = {
+      loading: "正在读取可下载的季度…",
+      offline: "当前离线，联网后自动刷新可下载的季度。",
+      empty: "暂无可下载的季度。",
+      failed: "暂时无法读取可下载的季度。",
+    }[status];
+    notice.hidden = !message;
+    hint.textContent = message || "";
+    if (document.activeElement === retry && status === "loading") hint.focus({ preventScroll: true });
+    retry.hidden = status !== "failed";
+    renderSettings(["selector", "quarter"]);
+  }
+
+  async function loadArchiveIndex(root) {
+    if (!root) return;
+    if (!navigator.onLine) {
+      indexRequest = null;
+      setIndexStatus(root, "offline");
+      return;
+    }
+    if (indexRequest) return;
+    setIndexStatus(root, "loading");
+    const request = window.BsbArchive.fetchArchiveIndex(root.dataset.archiveIndexUrl);
+    indexRequest = request;
     try {
-      const response = await fetch(url, { credentials: "same-origin" });
-      if (!response.ok) return false;
-      archiveIndex = await response.json();
-      return true;
+      const result = await request;
+      if (indexRequest !== request) return;
+      archiveIndex = result;
+      setIndexStatus(root, result.quarters.length ? "ready" : "empty");
     } catch {
-      archiveIndex = null;
-      return false;
+      if (indexRequest === request) setIndexStatus(root, "failed");
+    } finally {
+      if (indexRequest === request) indexRequest = null;
     }
   }
 
@@ -2311,7 +2354,7 @@
 
   window.addEventListener("online", async () => {
     const settings = document.querySelector("[data-pwa-settings]");
-    await loadArchiveIndex(settings?.dataset.archiveIndexUrl);
+    void loadArchiveIndex(settings);
     const forceMaintenance = autoMaintenanceNeedsOnlineRecovery;
     autoMaintenanceNeedsOnlineRecovery = false;
     if (quarterPageLabel()) void checkQuarterFreshness();
@@ -2322,6 +2365,7 @@
   });
   window.addEventListener("offline", async () => {
     autoMaintenanceNeedsOnlineRecovery = true;
+    void loadArchiveIndex(document.querySelector("[data-pwa-settings]"));
     await updateQueue((queue) => (
       queue.state === "downloading"
         ? { ...queue, state: "waiting-network" }

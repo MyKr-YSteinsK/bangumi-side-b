@@ -570,14 +570,31 @@ def test_subject_row_exposes_compact_archive_grid_metadata(
         1,
     )
 
-    assert (
-        f'<span class="subject-row__meta-full">{media} · {air_date} · '
-        f'{source} · 2026-07</span>'
-    ) in row
-    assert (
-        f'<span class="subject-row__meta-grid" aria-hidden="true">{media} · '
-        f'{grid_date} · {source} · 2026-07</span>'
-    ) in row
+    assert f'class="subject-row__facts">{media} · {source}</span>' in row
+    assert f'class="subject-row__meta-full">{air_date}</span>' in row
+    compact = f'class="subject-row__meta-grid" aria-hidden="true">{grid_date}</span>'
+    assert compact in row
+    assert 'class="subject-row__season">2026 夏季</span>' in row
+    assert f'aria-description="2026 夏季，{media} · {source}，首播 {air_date}"' in row
+
+
+def test_continuing_row_distinguishes_quarter_from_first_broadcast() -> None:
+    record = {
+        "id": 999,
+        "preferred_title": "连续剧",
+        "media": "TV",
+        "appearance": "continuing",
+        "quarter": "2026-01",
+        "air_date": "2025-10-03",
+        "source": "原创",
+    }
+    row = _subject_row(record, 1)
+    assert 'aria-description="2026 冬季，续播，TV · 原创，首播 2025-10-03"' in row
+    assert 'class="subject-row__season">2026 冬季</span>' in row
+    del record["air_date"]
+    row = _subject_row(record, 1)
+    assert 'aria-description="2026 冬季，续播，TV · 原创"' in row
+    assert 'class="subject-row__meta-full"' not in row
 
 
 def test_subject_row_exposes_compact_quarter_grid_date() -> None:
@@ -604,11 +621,11 @@ def test_subject_row_exposes_compact_quarter_grid_date() -> None:
     )
     row = _subject_row(quarter, 1)
 
-    assert 'class="subject-row__meta-full">TV · 12话 · 2026-07-02 · 原创' in row
-    assert (
-        'class="subject-row__meta-grid" aria-hidden="true">'
-        "TV · 12话 · 07-02 · 原创" in row
-    )
+    assert 'class="subject-row__facts">TV · 12话 · 原创</span>' in row
+    assert 'class="subject-row__meta-full">2026-07-02</span>' in row
+    assert 'class="subject-row__meta-grid" aria-hidden="true">07-02</span>' in row
+    assert 'class="subject-row__season"' not in row
+    assert 'aria-description="TV · 12话 · 原创，首播 2026-07-02"' in row
 
 
 def test_bgm_571784_episode_count_survives_projection_and_site_build(

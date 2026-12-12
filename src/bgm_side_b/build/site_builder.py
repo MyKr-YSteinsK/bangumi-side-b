@@ -97,6 +97,7 @@ from bgm_side_b.database import Database
 from bgm_side_b.domain import Quarter
 from bgm_side_b.progress import NullProgressReporter, ProgressReporter
 
+_SEASONS = {"01": "冬", "04": "春", "07": "夏", "10": "秋"}
 _THEME_COLOR = "#f8f9fc"
 
 
@@ -1192,7 +1193,7 @@ def _quarter_html(
     data_revision: str,
 ) -> bytes:
     label = html.escape(quarter.quarter)
-    season = {"01": "冬", "04": "春", "07": "夏", "10": "秋"}[label[-2:]]
+    season = _SEASONS[label[-2:]]
     sections = (
         (
             "tv",
@@ -1351,24 +1352,27 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
         else ""
     )
     tags_html = "".join(f'<span class="tag">{html.escape(str(tag))}</span>' for tag in tags[:2])
-    metadata_parts = [
+    facts = " · ".join(filter(None, (
         media,
         f"{value.get('episode_count')}话" if value.get("episode_count") else "",
-        air_date,
         source_label,
-        quarter if quarter and not isinstance(item, SubjectProjection) else "",
-    ]
-    grid_metadata_parts = [
-        media,
-        f"{value.get('episode_count')}话" if value.get("episode_count") else "",
-        grid_air_date,
-        source_label,
-        quarter if quarter and not isinstance(item, SubjectProjection) else "",
-    ]
-    metadata_html = " · ".join(str(part) for part in metadata_parts if part)
-    grid_metadata_html = " · ".join(
-        str(part) for part in grid_metadata_parts if part
+    )))
+    occurrence = quarter if not isinstance(item, SubjectProjection) else ""
+    season = _SEASONS.get(occurrence[-2:])
+    label = f"{occurrence[:4]} {season}季" if season else occurrence
+    when = (
+        f'<span class="subject-row__meta-full">{html.escape(air_date)}</span>'
+        f'<span class="subject-row__meta-grid" aria-hidden="true">{html.escape(grid_air_date)}</span>'
+        if air_date else ""
     )
+    if label:
+        when += f'<span class="subject-row__season">{html.escape(label)}</span>'
+    if when:
+        when = f'<span class="subject-row__when">{when}</span>'
+    description = "，".join(filter(None, (
+        label, "续播" if appearance == "continuing" else "",
+        facts, f"首播 {air_date}" if air_date else "",
+    )))
     return (
         f'<article class="subject-row" role="listitem" data-subject-id="{subject_id}" '
         f'data-record-key="{html.escape(record_key, quote=True)}" data-media="{media.lower()}" '
@@ -1380,15 +1384,14 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
         f'data-quarter="{html.escape(quarter, quote=True)}">'
         f'<button type="button" class="subject-row__open" data-open-subject '
         f'aria-label="打开 {html.escape(preferred)}" aria-controls="detail-panel" '
+        f'aria-description="{html.escape(description, quote=True)}" '
         f'aria-expanded="false">'
         f'<span class="subject-row__sequence" aria-hidden="true">{sequence:03d}</span>'
         f'{cover_html}<span class="subject-row__content"><strong class="subject-row__title">'
         f'{html.escape(preferred)}</strong>{appearance_badge}'
         f'<span class="subject-row__original">{html.escape(original)}</span>'
         f'<span class="subject-row__meta">'
-        f'<span class="subject-row__meta-full">{html.escape(metadata_html)}</span>'
-        f'<span class="subject-row__meta-grid" aria-hidden="true">'
-        f'{html.escape(grid_metadata_html)}</span></span>'
+        f'<span class="subject-row__facts">{html.escape(facts)}</span>{when}</span>'
         f'<span class="subject-row__tags">{tags_html}</span></span>'
         f'<span class="subject-row__score"><b>{score_label}</b>'
         f'<small>{html.escape(str(rating_count)) if rating_count is not None else "—"}</small></span>'

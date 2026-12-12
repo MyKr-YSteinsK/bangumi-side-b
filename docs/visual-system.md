@@ -79,7 +79,9 @@ Archive 的范围标签另有显式“仅本机”入口。面板说明当前仅
 直接写入静态 HTML，手机宽度不新增横向滚动。版本号与日期来自同一 CHANGELOG 事实源，缺少
 对应 release 时只显示版本号，不伪造 release。
 
-移动端 Quarter / Archive 的 Grid 采用两列、2:3 封面优先卡片，元信息分别使用 `MM-DD` / `YY-MM-DD` 紧凑日期并保持单行；List 采用保留小封面的高密度行，继续显示完整日期。季度页连续展示结果，Archive 保留自己的分页。详情在移动端是覆盖视口的全屏层，打开即冻结背景文档和已布局的 master list，顶部为安全区内的紧凑返回箭头，筛选是带草稿状态和安全区内边距的 bottom sheet；短详情不制造无效滚动，长详情只滚动自身，返回会恢复列表位置。standalone PWA 左缘右滑只在水平拖动确认后移动完整 foreground detail surface，背景列表保持冻结，起始小距离、取消或 commit 都不会切换底层 visibility 或重复触发 history。海报 Lightbox 使用透明 dialog、页面级半透明 backdrop 和 contain 原图，不提供可见关闭按钮，点击遮罩或按 Escape 退出，点击海报本身不会关闭。`viewport-fit=cover` 配合统一 safe-area 变量保护 header、详情、sheet、toast、Lightbox 和底部操作，`prefers-reduced-motion` 会把回弹和非必要过渡压缩到近乎即时。
+作品标题最多两行，原名最多一行。媒介、话数和来源为一组，首播日和所属季度为另一组。窄列按组换行，保持完整日期字段。资料和评分人数字级为 .75rem。季节文字仅在档案显示，从该条记录的季度取值，不能从首播日推断。读屏描述保留完整日期和续播信息。
+
+移动端 Quarter / Archive 的 Grid 采用两列、2:3 封面优先卡片，元信息分别使用 `MM-DD` / `YY-MM-DD` 紧凑日期。List 采用保留小封面的高密度行，继续显示完整日期。季度页连续展示结果，Archive 保留自己的分页。详情在移动端是覆盖视口的全屏层，打开即冻结背景文档和已布局的 master list，顶部为安全区内的紧凑返回箭头，筛选是带草稿状态和安全区内边距的 bottom sheet；短详情不制造无效滚动，长详情只滚动自身，返回会恢复列表位置。standalone PWA 左缘右滑只在水平拖动确认后移动完整 foreground detail surface，背景列表保持冻结，起始小距离、取消或 commit 都不会切换底层 visibility 或重复触发 history。海报 Lightbox 使用透明 dialog、页面级半透明 backdrop 和 contain 原图，不提供可见关闭按钮，点击遮罩或按 Escape 退出，点击海报本身不会关闭。`viewport-fit=cover` 配合统一 safe-area 变量保护 header、详情、sheet、toast、Lightbox 和底部操作，`prefers-reduced-motion` 会把回弹和非必要过渡压缩到近乎即时。
 
 手机工作区统一管理详情和筛选的可见性、焦点与滚动。仅可用的前景面板成为有名称的模态对话框。背景导航、工具和列表使用 `inert`，只有前景接收 Tab 和 Shift+Tab。进入时焦点落在关闭入口，详情正文到达后保持原有返回按钮。关闭时先释放背景，再还原触发器。内层原生海报对话框优先处理 Escape，输入法组合期间不截获该键。浏览器从筛选草稿直接前进到详情的特殊路径保留浏览器的焦点与滚动，首次 Tab 接管焦点。
 

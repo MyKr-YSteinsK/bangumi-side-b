@@ -3457,16 +3457,40 @@
     content.append(original);
     const metadata = document.createElement("span");
     metadata.className = "subject-row__meta";
-    const metadataFull = document.createElement("span");
-    metadataFull.className = "subject-row__meta-full";
-    metadataFull.textContent = [record.media, archive.hasEpisodeCount(record.episode_count) ? `${record.episode_count}话` : "", record.air_date || "", archive.sourceLabel(record.source), record.quarter || ""]
-      .filter(Boolean).join(" · ");
-    const metadataGrid = document.createElement("span");
-    metadataGrid.className = "subject-row__meta-grid";
-    metadataGrid.setAttribute("aria-hidden", "true");
-    metadataGrid.textContent = [record.media, archive.hasEpisodeCount(record.episode_count) ? `${record.episode_count}话` : "", compactGridDate(record.air_date), archive.sourceLabel(record.source)]
-      .filter(Boolean).join(" · ");
-    metadata.append(metadataFull, metadataGrid);
+    const facts = document.createElement("span");
+    facts.className = "subject-row__facts";
+    facts.textContent = [
+      record.media,
+      archive.hasEpisodeCount(record.episode_count) ? `${record.episode_count}话` : "",
+      archive.sourceLabel(record.source),
+    ].filter(Boolean).join(" · ");
+    metadata.append(facts);
+    const when = document.createElement("span");
+    when.className = "subject-row__when";
+    if (record.air_date) {
+      const full = document.createElement("span");
+      full.className = "subject-row__meta-full";
+      full.textContent = record.air_date;
+      const compact = document.createElement("span");
+      compact.className = "subject-row__meta-grid";
+      compact.setAttribute("aria-hidden", "true");
+      compact.textContent = compactGridDate(record.air_date);
+      when.append(full, compact);
+    }
+    const quarter = record.quarter || "";
+    const season = { "01": "冬", "04": "春", "07": "夏", "10": "秋" }[quarter.slice(-2)];
+    const label = season ? `${quarter.slice(0, 4)} ${season}季` : quarter;
+    if (label) {
+      const occurrence = document.createElement("span");
+      occurrence.className = "subject-row__season";
+      occurrence.textContent = label;
+      when.append(occurrence);
+    }
+    if (when.childElementCount) metadata.append(when);
+    button.setAttribute("aria-description", [
+      label, record.appearance === "continuing" ? "续播" : "",
+      facts.textContent, record.air_date ? `首播 ${record.air_date}` : "",
+    ].filter(Boolean).join("，"));
     content.append(metadata);
     const tagList = document.createElement("span");
     tagList.className = "subject-row__tags";

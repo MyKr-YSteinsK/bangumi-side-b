@@ -776,14 +776,14 @@ def test_mobile_grid_metadata_is_compact_and_one_line(
     ).first
     assert metadata.locator(".subject-row__meta-full").is_hidden()
     assert metadata.locator(".subject-row__meta-grid").is_visible()
-    details = metadata.evaluate(
-        "node => ({whiteSpace: getComputedStyle(node).whiteSpace, "
-        "textOverflow: getComputedStyle(node).textOverflow, "
-        "scrollHeight: node.scrollHeight, clientHeight: node.clientHeight})"
-    )
-    assert details["whiteSpace"] == "nowrap"
-    assert details["textOverflow"] == "clip"
-    assert details["scrollHeight"] <= details["clientHeight"] + 1
+    assert metadata.evaluate('''node => {
+      const facts = node.querySelector('.subject-row__facts');
+      const date = node.querySelector('.subject-row__meta-grid');
+      const top = n => n.getBoundingClientRect().top;
+      return node.scrollWidth <= node.clientWidth + 1
+        && Math.abs(top(facts) - top(date)) < 1
+        && date.getClientRects().length === 1;
+    }''')
     assert "2026-" not in metadata.locator(".subject-row__meta-grid").inner_text()
 
 
@@ -1294,6 +1294,8 @@ def test_desktop_detail_workspace_uses_viewport_height_and_internal_scroll(
     page.locator(".cover-lightbox img").click()
     assert page.locator(".cover-lightbox").count() == 1
     page.keyboard.press("Escape")
+    # The native close event removes the dialog after the input handler returns.
+    page.locator(".cover-lightbox").wait_for(state="detached", timeout=2000)
     assert page.locator(".cover-lightbox").count() == 0
 
 
@@ -1347,6 +1349,8 @@ def test_cover_lightbox_is_transparent_large_and_safe_area_ready(
     assert dialog_box["height"] >= viewport_box["height"] - 2
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.locator(".cover-lightbox").click(position={"x": 2, "y": 2})
+    # The native close event removes the dialog after the input handler returns.
+    page.locator(".cover-lightbox").wait_for(state="detached", timeout=2000)
     assert page.locator(".cover-lightbox").count() == 0
 
 

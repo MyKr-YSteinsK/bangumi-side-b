@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
 
 from bgm_side_b import __version__
 from bgm_side_b.repository import SubjectRepository
@@ -830,7 +830,7 @@ def test_grid_list_view_switch_persists_and_preserves_detail(
 
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     archive_root = page.locator('[data-page="archive"][data-archive-app]')
     assert archive_root.get_attribute("data-view-mode") == "list"
@@ -863,7 +863,7 @@ def test_grid_list_view_switch_persists_and_preserves_detail(
     assert grid_cover_box is not None and grid_cover_box["width"] > 80
     page.reload()
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     assert archive_root.get_attribute("data-view-mode") == "grid"
     assert len(
@@ -901,7 +901,7 @@ def test_grid_list_reduced_motion_disables_row_transitions_only(
     page.wait_for_function(
         """needle => document.querySelector('[data-results-summary]')
           ?.textContent.includes(needle)""",
-        arg=" / " if page_kind == "quarter" else "appearance",
+        arg=" / " if page_kind == "quarter" else "条播出记录",
     )
     root = page.locator(
         f'.{page_kind}-page[data-page="{page_kind}"]'
@@ -1035,10 +1035,8 @@ def test_browse_continuity_keeps_mode_across_sort_filter_quarter_and_back(
 def test_saved_view_mode_applies_before_delayed_app_bundle(
     chromium: BrowserContext,
     site_server: str,
-    unified_site: Path,
     mode: str,
 ) -> None:
-    bundle = (unified_site / "assets" / "app.js").read_text(encoding="utf-8")
     page = chromium.new_page(viewport={"width": 390, "height": 844})
     page.set_default_timeout(8000)
     errors: list[str] = []
@@ -1046,16 +1044,13 @@ def test_saved_view_mode_applies_before_delayed_app_bundle(
     page.add_init_script(
         f"localStorage.setItem('bsb-browse-view-mode', '{mode}')"
     )
-    page.route(
-        "**/assets/app.*.js",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="application/javascript",
-            body=f"setTimeout(() => {{ {bundle} }}, 900);",
-        ),
-    )
-    page.goto(f"{site_server}/2026-07/index.html", wait_until="domcontentloaded")
+    pending: list[Route] = []
+    page.route("**/assets/app.*.js", lambda route: pending.append(route))
+    with page.expect_request("**/assets/app.*.js"):
+        page.goto(f"{site_server}/2026-07/index.html", wait_until="commit")
     page.wait_for_selector('[data-page="quarter"][data-archive-app]')
+    assert len(pending) == 1
+    assert page.locator("html").get_attribute("data-browse-hydrated") is None
     assert page.locator("html").get_attribute("data-browse-view-mode") == mode
     metrics = page.locator('[data-list-section="tv"] .result-list').evaluate(
         "node => ({columns: getComputedStyle(node).gridTemplateColumns, "
@@ -1067,7 +1062,8 @@ def test_saved_view_mode_applies_before_delayed_app_bundle(
         assert metrics["coverWidth"] < 80
     else:
         assert len(metrics["columns"].split()) == 2
-    page.wait_for_timeout(1500)
+    pending[0].continue_()
+    page.wait_for_function("document.documentElement.dataset.browseHydrated === 'true'")
     assert page.locator("html").get_attribute("data-browse-hydrated") == "true"
     assert page.locator("html").get_attribute("data-browse-view-mode") is None
     assert page.locator('main[data-page="quarter"]').get_attribute(
@@ -1386,7 +1382,7 @@ def test_archive_shell_is_usable_at_plan39_boundaries(
     page.set_default_timeout(8000)
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     page.locator('[data-subject-id="101"] [data-open-subject]').first.click()
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
@@ -1493,7 +1489,7 @@ def test_archive_year_range_hash_and_same_origin_network(
     page.on("request", lambda request: requests.append(request.url))
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     assert "YEAR / 2026" in page.locator("[data-archive-scope-label]").inner_text()
     page.locator('[data-scope-choice="range"]').click()
@@ -1581,7 +1577,7 @@ def test_archive_shared_url_restores_applied_state_scope_history_and_occurrence(
     try:
         page.goto(f"{base}/archive/index.html?year=2026")
         page.wait_for_function(
-            "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+            "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
         )
         history_length = page.evaluate("history.length")
         search = page.locator("[data-search]")
@@ -1744,7 +1740,7 @@ def test_archive_shared_url_restores_applied_state_scope_history_and_occurrence(
         page.goto(f"{base}/archive/index.html?year=2026&media=movie")
         page.wait_for_function(
             "document.querySelector('[data-results-summary]')"
-            "?.textContent.includes('appearance')"
+            "?.textContent.includes('条播出记录')"
         )
         selected_movie = page.locator('[data-media-mode="movie"]')
         assert selected_movie.get_attribute("aria-selected") == "true"
@@ -1777,7 +1773,7 @@ def test_archive_shared_url_restores_applied_state_scope_history_and_occurrence(
         page.goto(f"{base}/archive/index.html?year=2026&{too_many_sources}&tag=URL_TAG")
         page.wait_for_function(
             "document.querySelector('[data-results-summary]')"
-            "?.textContent.includes('appearance')"
+            "?.textContent.includes('条播出记录')"
         )
         bounded_filter_params = parse_qs(urlparse(page.url).query)
         assert "source" not in bounded_filter_params
@@ -1814,7 +1810,7 @@ def test_archive_mobile_filter_draft_back_keeps_shared_url_applied_state(
     try:
         page.goto(f"{base}/archive/index.html?year=2026")
         page.wait_for_function(
-            "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+            "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
         )
         page.locator("[data-search]").fill("Share State Item")
         page.locator('[data-scope-choice="range"]').click()
@@ -1884,7 +1880,7 @@ def test_archive_year_listbox_updates_scope_without_native_select(
     page.set_default_timeout(8000)
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     trigger = page.locator("[data-archive-year-select] .select-trigger")
     trigger.press("Enter")
@@ -3089,7 +3085,7 @@ def test_mobile_archive_filter_workspace_is_full_width(
     )
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     page.locator("[data-archive-layout] .master-pane").evaluate(
         "node => { node.style.minHeight = '2200px'; node.style.paddingTop = '900px'; }"
@@ -3132,7 +3128,7 @@ def test_filter_media_switch_and_archive_detail_history(
 
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     workspace = page.locator("[data-archive-layout] .workspace")
     scope_width = workspace.bounding_box()["width"]
@@ -3316,7 +3312,7 @@ def test_rating_format_is_consistent_in_lists_and_details(
 
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     archive_row = page.locator('[data-subject-id="101"][data-quarter="2026-07"]')
     assert archive_row.locator(".subject-row__score b").inner_text() == "7.0"
@@ -3613,7 +3609,7 @@ def test_archive_filters_are_media_local_and_normalized(
     )
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
 
     page.locator("[data-filter-toggle]").click()
@@ -3855,7 +3851,7 @@ def test_custom_listboxes_keep_keyboard_and_outside_click_behavior(
     page.add_init_script("localStorage.setItem('bsb-archive-page-size', '40')")
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     assert page.locator("select").count() == 0
 
@@ -4627,7 +4623,7 @@ def test_archive_lazy_loads_and_reuses_selected_quarter_details(
     page.on("request", lambda request: requests.append(request.url))
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
 
     def detail_requests() -> list[str]:
@@ -4752,7 +4748,7 @@ def test_quarter_and_archive_details_show_all_aliases_and_search_them(
     )
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
-        "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+        "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
     )
     page.locator('[data-subject-id="101"] [data-open-subject]').first.click()
     page.wait_for_function(
@@ -4784,7 +4780,7 @@ def test_search_input_paste_rapid_changes_and_ime_commit(
     else:
         page.goto(f"{site_server_mixed}/archive/index.html?year=2026")
         page.wait_for_function(
-            "document.querySelector('[data-results-summary]')?.textContent.includes('appearance')"
+            "document.querySelector('[data-results-summary]')?.textContent.includes('条播出记录')"
         )
 
     initial_ids = page.locator(
@@ -4952,7 +4948,7 @@ def test_quarter_and_archive_close_restore_keyboard_focus(
     page.goto(f"{site_server}/archive/index.html?year=2026")
     page.wait_for_function(
         "document.querySelector('[data-results-summary]')"
-        "?.textContent.includes('appearance')"
+        "?.textContent.includes('条播出记录')"
     )
     archive_subject = page.locator(
         '[data-subject-id="101"] [data-open-subject]'

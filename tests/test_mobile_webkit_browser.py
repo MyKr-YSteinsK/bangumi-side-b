@@ -11,23 +11,9 @@ import pytest
 from playwright.sync_api import Browser, Page, Route, sync_playwright
 
 from tests.test_site_builder import _build_fixture
+from tests.test_unified_site_browser import _server
 
 pytestmark = [pytest.mark.browser, pytest.mark.deep_regression]
-
-_NEXT_SAFE_PORT = 18480
-
-
-def _server(handler: object) -> http.server.ThreadingHTTPServer:
-    global _NEXT_SAFE_PORT
-    for _ in range(100):
-        port = _NEXT_SAFE_PORT
-        _NEXT_SAFE_PORT += 1
-        try:
-            return http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
-        except OSError:
-            continue
-    raise RuntimeError("could not allocate a safe browser test port")
-
 
 @pytest.fixture(scope="session")
 def mobile_site(tmp_path_factory: pytest.TempPathFactory) -> Path:
@@ -928,7 +914,7 @@ def test_search_updates_in_place_without_result_motion(
         motion_page.goto(f"{site_server}/archive/index.html?year=2026")
         motion_page.wait_for_function(
             "document.querySelector('[data-results-summary]')"
-            "?.textContent.includes('appearance')"
+            "?.textContent.includes('条播出记录')"
         )
         subject_id = "303"
     motion_page.emulate_media(reduced_motion=reduced_motion)

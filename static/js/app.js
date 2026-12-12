@@ -2,6 +2,41 @@
 (() => {
   "use strict";
 
+  const colors = window.matchMedia("(prefers-color-scheme: dark)");
+  const themeKey = "bsb-theme";
+  const choices = document.querySelectorAll("[data-theme-choice]");
+  function renderTheme(preference) {
+    const dark = preference === "dark" || (preference === "system" && colors.matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.dataset.preference = preference;
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#10121b" : "#f8f9fc";
+    for (const option of choices) {
+      option.setAttribute("aria-pressed", String(option.dataset.themeChoice === preference));
+    }
+  }
+  function readTheme() {
+    let choice;
+    try { choice = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
+    return choice === "light" || choice === "dark" ? choice : "system";
+  }
+  renderTheme(readTheme());
+  colors.addEventListener("change", () => {
+    if (document.documentElement.dataset.preference === "system") renderTheme("system");
+  });
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key === themeKey) renderTheme(readTheme());
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) renderTheme(readTheme());
+  });
+  for (const option of choices) {
+    option.addEventListener("click", () => {
+      const next = option.dataset.themeChoice;
+      renderTheme(next);
+      try { localStorage.setItem(themeKey, next); } catch { /* Retain this page's choice. */ }
+    });
+  }
+
   const PAGE_SIZE_KEY = "bsb-archive-page-size";
   const VIEW_MODE_KEY = "bsb-browse-view-mode";
   const PAGE_SIZES = Object.freeze([10, 20, 50]);
@@ -30,38 +65,38 @@
     return typeof value === "number" && Number.isInteger(value) && value > 0;
   }
 
-  function readPageSize(storage = window.localStorage) {
+  function readPageSize(storage) {
     try {
-      const value = Number(storage.getItem(PAGE_SIZE_KEY));
+      const value = Number((storage ?? window.localStorage).getItem(PAGE_SIZE_KEY));
       return PAGE_SIZES.includes(value) ? value : DEFAULT_PAGE_SIZE;
     } catch {
       return DEFAULT_PAGE_SIZE;
     }
   }
 
-  function writePageSize(value, storage = window.localStorage) {
+  function writePageSize(value, storage) {
     const size = PAGE_SIZES.includes(Number(value)) ? Number(value) : DEFAULT_PAGE_SIZE;
     try {
-      storage.setItem(PAGE_SIZE_KEY, String(size));
+      (storage ?? window.localStorage).setItem(PAGE_SIZE_KEY, String(size));
     } catch {
       // Private browsing can reject localStorage; the in-memory state still works.
     }
     return size;
   }
 
-  function readViewMode(storage = window.localStorage) {
+  function readViewMode(storage) {
     try {
-      const value = storage.getItem(VIEW_MODE_KEY);
+      const value = (storage ?? window.localStorage).getItem(VIEW_MODE_KEY);
       return VIEW_MODES.includes(value) ? value : "grid";
     } catch {
       return "grid";
     }
   }
 
-  function writeViewMode(value, storage = window.localStorage) {
+  function writeViewMode(value, storage) {
     const mode = VIEW_MODES.includes(value) ? value : "grid";
     try {
-      storage.setItem(VIEW_MODE_KEY, mode);
+      (storage ?? window.localStorage).setItem(VIEW_MODE_KEY, mode);
     } catch {
       // Private browsing can reject localStorage; the in-memory state still works.
     }
@@ -75,7 +110,7 @@
       query: "",
       filterOptionQuery: "",
       filters: { sources: [], tags: [], sections: [] },
-      draftFilters: null,
+      filterDraft: null,
       sort: "score-desc",
       page: 1,
       pageSize: readPageSize(),
@@ -286,7 +321,7 @@
       image.removeEventListener("error", failed);
       cover.classList.add("subject-row__cover--missing");
       cover.setAttribute("aria-label", "缺少封面");
-      cover.innerHTML = "<span>ARCHIVE</span>";
+      cover.innerHTML = "<span>暂无封面</span>";
     };
     image.addEventListener("error", failed);
     if (image.complete && image.naturalWidth === 0) failed();
@@ -740,6 +775,151 @@
     }
   }
 
+  // The mobile sheet edits all result criteria together. Desktop controls
+  // continue to edit the applied state immediately.
+  function beginFilterDraft(state) {
+    state.filterDraft = window.innerWidth < 768 ? {
+      query: state.query,
+      filterOptionQuery: state.filterOptionQuery,
+      filters: {
+        sources: [...state.filters.sources],
+        tags: [...state.filters.tags],
+        sections: [...state.filters.sections],
+      },
+    } : null;
+  }
+
+  function commitFilterDraft(state, search) {
+    if (!state.filterDraft) return false;
+    Object.assign(state, state.filterDraft);
+    state.filterDraft = null;
+    if (search) search.value = state.query;
+    state.page = 1;
+    return true;
+  }
+
+  function renderFilterEditor(config) {
+    const { panel, state, records, search, onChange, onClose } = config;
+    if (!panel || state.workspaceMode !== "filter") return;
+    const edit = state.filterDraft || state;
+    const panelState = state.filterDraft ? { ...state, ...edit } : state;
+    const options = window.BsbArchive.filterOptionMetadata(records, panelState);
+    const { total } = window.BsbArchive.applyPipeline(records, panelState);
+    const label = state.filterDraft ? `显示 ${total} 部` : `返回结果 · ${total} 部`;
+    panel.innerHTML = `
+      <div class="filter-panel__head">
+        <p class="workspace-panel__code">${state.filterDraft ? "关闭即取消本次修改" : "选择后立即生效"}</p>
+        <button type="button" class="detail-close" data-filter-close aria-label="关闭筛选"><span aria-hidden="true">×</span></button>
+      </div>
+      <h2>筛选资料</h2>
+      <p class="filter-workspace-summary" data-filter-workspace-summary>当前结果 ${total} 部</p>
+      <div class="active-filter-strip filter-workspace-active" data-filter-workspace-active></div>
+      <button type="button" class="text-button filter-workspace-clear" data-filter-workspace-clear>清除全部筛选</button>
+      <label class="filter-option-search">
+        <span class="sr-only">搜索筛选选项</span>
+        <input type="search" data-filter-option-search placeholder="搜索选项名称">
+      </label>`;
+
+    function refresh(clearAll = false) {
+      if (!state.filterDraft) {
+        if (search) search.value = state.query;
+        state.page = 1;
+        onChange(clearAll);
+      }
+      renderFilterEditor(config);
+    }
+
+    const { query, filters } = edit;
+    const activeValues = [
+      ...(query ? [{ label: `搜索：${query}`, type: "query" }] : []),
+      ...filters.sources.map((value) => ({ label: `来源：${sourceLabel(value)}`, type: "sources", value })),
+      ...filters.tags.map((value) => ({ label: `标签：${value}`, type: "tags", value })),
+      ...filters.sections.map((value) => ({ label: `分区：${appearanceLabel(value)}`, type: "sections", value })),
+    ];
+    const active = panel.querySelector("[data-filter-workspace-active]");
+    active.hidden = activeValues.length === 0;
+    for (const item of activeValues) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "active-filter";
+      button.textContent = `${item.label} ×`;
+      button.addEventListener("click", () => {
+        if (item.type === "query") edit.query = "";
+        else filters[item.type] = filters[item.type].filter((value) => value !== item.value);
+        refresh();
+      });
+      active.append(button);
+    }
+    const clear = panel.querySelector("[data-filter-workspace-clear]");
+    clear.disabled = activeValues.length === 0;
+    clear.addEventListener("click", () => {
+      edit.query = "";
+      edit.filterOptionQuery = "";
+      edit.filters = { sources: [], tags: [], sections: [] };
+      refresh(true);
+    });
+
+    const optionSearch = panel.querySelector("[data-filter-option-search]");
+    optionSearch.value = edit.filterOptionQuery;
+    const applyOptionQuery = () => {
+      const optionQuery = normalize(edit.filterOptionQuery);
+      panel.querySelectorAll("[data-filter-option]").forEach((option) => {
+        option.hidden = !option.dataset.filterOption.includes(optionQuery)
+          && !option.querySelector("input").checked;
+      });
+    };
+    optionSearch.addEventListener("input", () => {
+      edit.filterOptionQuery = optionSearch.value;
+      applyOptionQuery();
+    });
+    for (const [group, values] of Object.entries(options)) {
+      if (values.length <= 1) continue;
+      const section = document.createElement("fieldset");
+      section.className = "filter-group";
+      const legend = document.createElement("legend");
+      legend.textContent = group === "sources" ? "来源" : group === "tags" ? "标签" : "TV 分区";
+      section.append(legend);
+      for (const { value, label: shown, count, selected } of values) {
+        const option = document.createElement("label");
+        option.className = "filter-option";
+        option.dataset.filterOption = normalize(shown);
+        option.dataset.filterOptionCount = String(count);
+        option.classList.toggle("is-selected", selected);
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.dataset.filterGroup = group;
+        input.dataset.filterValue = value;
+        input.checked = selected;
+        input.setAttribute("aria-label", shown);
+        input.addEventListener("change", () => {
+          filters[group] = input.checked
+            ? [...filters[group], value]
+            : filters[group].filter((item) => item !== value);
+          refresh();
+          const replacement = [...panel.querySelectorAll("[data-filter-group]")]
+            .find((candidate) => candidate.dataset.filterGroup === group
+              && candidate.dataset.filterValue === value);
+          (replacement || panel.querySelector("[data-filter-option-search]"))?.focus();
+        });
+        const countNode = document.createElement("span");
+        countNode.className = "filter-option__count";
+        countNode.textContent = String(count);
+        option.append(input, document.createTextNode(shown), countNode);
+        section.append(option);
+      }
+      panel.append(section);
+    }
+    applyOptionQuery();
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "filter-apply-mobile button button--ink";
+    apply.textContent = label;
+    if (state.filterDraft) apply.setAttribute("aria-label", `${label}，应用筛选并返回结果`);
+    apply.addEventListener("click", () => onClose(true));
+    panel.append(apply);
+    panel.querySelector("[data-filter-close]").addEventListener("click", () => onClose(false));
+  }
+
   function paginationTokens(page, pageCount) {
     const count = Math.max(1, Math.floor(Number(pageCount) || 1));
     const current = Math.min(Math.max(1, Math.floor(Number(page) || 1)), count);
@@ -796,6 +976,9 @@
     recordsForMedia,
     availableFilterValues,
     filterOptionMetadata,
+    beginFilterDraft,
+    commitFilterDraft,
+    renderFilterEditor,
     normalizeFiltersForMedia,
     paginationTokens,
   });
@@ -1407,13 +1590,13 @@
   function renderScope(result) {
     if (!scopePanel) return;
     const info = scopeText(result);
-    scopePanel.innerHTML = `<p class="workspace-panel__code">ARCHIVE SCOPE</p>
+    scopePanel.innerHTML = `<p class="workspace-panel__code">播出概览</p>
       <h2>${esc(state.scope.value)}</h2>
-      <p class="workspace-panel__lead">当前季度的已核验播出资料。</p>
-      <dl class="scope-facts"><div><dt>TV</dt><dd>${info.counts.tv}</dd></div>
-      <div><dt>MOVIE</dt><dd>${info.counts.movie}</dd></div>
-      <div><dt>PREMIERE</dt><dd>${info.counts.premiere}</dd></div>
-      <div><dt>CONTINUING</dt><dd>${info.counts.continuing}</dd></div></dl>
+
+      <dl class="scope-facts"><div><dt>电视动画</dt><dd>${info.counts.tv}</dd></div>
+      <div><dt>剧场版</dt><dd>${info.counts.movie}</dd></div>
+      <div><dt>首播</dt><dd>${info.counts.premiere}</dd></div>
+      <div><dt>续播</dt><dd>${info.counts.continuing}</dd></div></dl>
       <p class="workspace-panel__summary" data-scope-summary>${info.filters.length ? esc(info.filters.join(" · ")) : "当前没有额外筛选"}</p>`;
   }
 
@@ -1700,24 +1883,12 @@
     return state.filters.sources.length + state.filters.tags.length + state.filters.sections.length;
   }
 
-  function cloneFilters(filters) {
-    return {
-      sources: [...(filters.sources || [])],
-      tags: [...(filters.tags || [])],
-      sections: [...(filters.sections || [])],
-    };
-  }
-
   function isMobileFilter() {
     return window.innerWidth < 768;
   }
 
-  function beginFilterDraft() {
-    state.draftFilters = isMobileFilter() ? cloneFilters(state.filters) : null;
-  }
-
   function discardFilterDraft() {
-    state.draftFilters = null;
+    state.filterDraft = null;
   }
 
   function cancelMobileFilterForHistoryTraversal() {
@@ -1726,14 +1897,6 @@
     state.workspaceMode = "scope";
     renderWorkspaceVisibility();
     return true;
-  }
-
-  function applyFilterDraft() {
-    if (!state.draftFilters) return;
-    state.filters = state.draftFilters;
-    state.draftFilters = null;
-    state.page = 1;
-    clearSelection(true);
   }
 
   function clearSelection(removeHash = false) {
@@ -1769,9 +1932,12 @@
 
   function closeFilterAndRestoreFocus(applyDraft = false) {
     archive.withResultMotion("filter", quarterRoot, () => {
-      if (applyDraft) applyFilterDraft();
-      else discardFilterDraft();
-      closeFilter();
+      if (applyDraft && archive.commitFilterDraft(state, search)) {
+        clearSelection(true);
+      } else {
+        discardFilterDraft();
+        closeFilter();
+      }
       render();
     });
     quarterRoot.querySelector("[data-filter-toggle]")?.focus();
@@ -1783,7 +1949,7 @@
     const cover = record.cover || record.cover_url;
     const coverHtml = cover
       ? `<button type="button" class="detail-cover-button" data-lightbox aria-label="查看封面"><img src="../${esc(String(cover))}" alt="${esc(record.preferred_title)}" width="180" height="270"></button>`
-      : `<div class="detail-cover detail-cover--missing"><span>ARCHIVE</span></div>`;
+      : `<div class="detail-cover detail-cover--missing"><span>暂无封面</span></div>`;
     const tags = (record.allowed_tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`).join("");
     const summaryText = record.display_summary || record.summary;
     const facts = [
@@ -2050,7 +2216,7 @@
         closeFilterAndRestoreFocus(false);
       } else {
         if (window.innerWidth < 768) state.listScrollTop = window.scrollY;
-        beginFilterDraft();
+        archive.beginFilterDraft(state);
         state.workspaceMode = "filter";
       }
       renderFilterPanel();
@@ -2095,141 +2261,14 @@
   }
 
   function renderFilterPanel() {
-    if (!filterPanel) return;
-    const panelFilters = state.draftFilters || state.filters;
-    const panelState = { ...state, filters: panelFilters };
-    const options = archive.filterOptionMetadata(records, panelState);
-    filterPanel.innerHTML = `<div class="filter-panel__head"><p class="workspace-panel__code">FILTER WORKSPACE</p><button type="button" class="detail-close" data-filter-close aria-label="关闭筛选"><span aria-hidden="true">×</span><span class="detail-close__back">返回结果</span></button></div><h2>筛选资料</h2><p class="filter-workspace-summary" data-filter-workspace-summary></p><div class="active-filter-strip filter-workspace-active" data-filter-workspace-active hidden></div><button type="button" class="text-button filter-workspace-clear" data-filter-workspace-clear>清除全部筛选</button><label class="filter-option-search"><span class="sr-only">搜索筛选选项</span><input type="search" data-filter-option-search placeholder="搜索选项名称"></label>`;
-    const result = archive.applyPipeline(records, panelState);
-    const workspaceSummary = filterPanel.querySelector("[data-filter-workspace-summary]");
-    if (workspaceSummary) workspaceSummary.textContent = `当前结果 ${result.total} 部`;
-    const workspaceActive = filterPanel.querySelector("[data-filter-workspace-active]");
-    const activeValues = [
-      ...(state.query ? [{ label: `搜索：${state.query}`, type: "query", value: state.query }] : []),
-      ...panelFilters.sources.map((value) => ({ label: `来源：${archive.sourceLabel(value)}`, type: "sources", value })),
-      ...panelFilters.tags.map((value) => ({ label: `标签：${value}`, type: "tags", value })),
-      ...panelFilters.sections.map((value) => ({ label: `分区：${archive.appearanceLabel(value)}`, type: "sections", value })),
-    ];
-    if (workspaceActive) {
-      workspaceActive.hidden = activeValues.length === 0;
-      activeValues.forEach((item) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "active-filter";
-        button.textContent = `${item.label} ×`;
-        button.addEventListener("click", () => {
-          if (item.type === "query") {
-            state.query = "";
-            if (search) search.value = "";
-          } else {
-            panelFilters[item.type] = panelFilters[item.type].filter((value) => value !== item.value);
-          }
-          if (!state.draftFilters) {
-            state.page = 1;
-            state.workspaceMode = "filter";
-            render();
-          }
-          renderFilterPanel();
-        });
-        workspaceActive.append(button);
-      });
-    }
-    const workspaceClear = filterPanel.querySelector("[data-filter-workspace-clear]");
-    if (workspaceClear) {
-      workspaceClear.disabled = activeValues.length === 0;
-      workspaceClear.addEventListener("click", () => {
-        state.query = "";
-        state.filterOptionQuery = "";
-        if (state.draftFilters) {
-          state.draftFilters = { sources: [], tags: [], sections: [] };
-        } else {
-          state.filters = { sources: [], tags: [], sections: [] };
-        }
-        if (search) search.value = "";
-        state.workspaceMode = "filter";
-        renderFilterPanel();
-        if (!state.draftFilters) {
-          state.page = 1;
-          clearSelection(true);
-          render();
-        }
-      });
-    }
-    const optionSearch = filterPanel.querySelector("[data-filter-option-search]");
-    if (optionSearch) optionSearch.value = state.filterOptionQuery;
-    const applyOptionQuery = () => {
-      const query = archive.normalize(state.filterOptionQuery);
-      filterPanel.querySelectorAll("[data-filter-option]").forEach((option) => {
-        const selected = option.querySelector("input")?.checked === true;
-        option.hidden = Boolean(
-          query
-          && option.dataset.filterOption?.includes(query) === false
-          && !selected
-        );
-      });
-    };
-    optionSearch?.addEventListener("input", () => {
-      state.filterOptionQuery = optionSearch.value;
-      applyOptionQuery();
+    archive.renderFilterEditor({
+      panel: filterPanel, state, records, search,
+      onChange(clearAll) {
+        if (clearAll) clearSelection(true);
+        render();
+      },
+      onClose: closeFilterAndRestoreFocus,
     });
-    for (const [group, values] of Object.entries(options)) {
-      if (values.length <= 1) continue;
-      const section = document.createElement("fieldset");
-      section.className = "filter-group";
-      const legend = document.createElement("legend");
-      legend.textContent = group === "sources" ? "来源" : group === "tags" ? "标签" : "TV 分区";
-      section.append(legend);
-      for (const option of values) {
-        const { value, label: optionLabel, count, selected } = option;
-        const label = document.createElement("label");
-        label.className = "filter-option";
-        const shown = optionLabel;
-        label.dataset.filterOption = archive.normalize(shown);
-        label.dataset.filterOptionCount = String(count);
-        label.classList.toggle("is-selected", selected);
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.dataset.filterGroup = group;
-        input.dataset.filterValue = value;
-        input.checked = selected;
-        input.setAttribute("aria-label", shown);
-        input.addEventListener("change", () => {
-          const target = state.draftFilters || state.filters;
-          target[group] = input.checked
-            ? [...target[group], value]
-            : target[group].filter((item) => item !== value);
-          if (!state.draftFilters) {
-            state.page = 1;
-            state.workspaceMode = "filter";
-            render();
-          }
-          renderFilterPanel();
-          const replacement = [...filterPanel.querySelectorAll("[data-filter-group]")]
-            .find((candidate) => candidate.dataset.filterGroup === group
-              && candidate.dataset.filterValue === value);
-          (replacement || filterPanel.querySelector("[data-filter-option-search]"))?.focus();
-        });
-        const countNode = document.createElement("span");
-        countNode.className = "filter-option__count";
-        countNode.textContent = String(count);
-        label.append(input, document.createTextNode(shown), countNode);
-        section.append(label);
-      }
-      filterPanel.append(section);
-    }
-    applyOptionQuery();
-    const applyButton = document.createElement("button");
-    applyButton.type = "button";
-    applyButton.className = "filter-apply-mobile button button--ink";
-    applyButton.dataset.filterClose = "true";
-    applyButton.textContent = `返回结果 · ${result.total} 部`;
-    applyButton.setAttribute("aria-label", `返回结果，当前 ${result.total} 部`);
-    applyButton.addEventListener("click", () => closeFilterAndRestoreFocus(true));
-    filterPanel.append(applyButton);
-    filterPanel.querySelector("[data-filter-close]")?.addEventListener(
-      "click",
-      () => closeFilterAndRestoreFocus(false),
-    );
   }
 
   async function load() {
@@ -2544,7 +2583,7 @@
     Object.assign(state, applied);
     pageSizeUrlExplicit = pageSizeExplicit;
     archive.normalizeFiltersForMedia(state, records);
-    state.draftFilters = null;
+    discardFilterDraft();
     if (selectors.search) selectors.search.value = state.query;
     pageSizeControl?.setValue(String(state.pageSize));
     locationStateReady = true;
@@ -2761,7 +2800,32 @@
   }
 
   function bindScopeTabs() {
-    root.querySelectorAll("[data-scope-choice]").forEach((button) => {
+    const tabs = [...root.querySelectorAll("[data-scope-choice]")];
+    const setTabStop = (target) => {
+      for (const tab of tabs) tab.tabIndex = tab === target ? 0 : -1;
+    };
+    tabs.forEach((button, index) => {
+      // Navigation only moves focus. Enter and Space use the native button
+      // click, so exploring ranges never issues a request or writes history.
+      button.addEventListener("keydown", (event) => {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        let next;
+        switch (event.key) {
+          case "Home": next = 0; break;
+          case "End": next = tabs.length - 1; break;
+          case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+          case "ArrowRight": next = (index + 1) % tabs.length; break;
+          default: return;
+        }
+        event.preventDefault();
+        setTabStop(tabs[next]);
+        tabs[next].focus();
+      });
+      button.addEventListener("blur", (event) => {
+        if (tabs.includes(event.relatedTarget)) return;
+        const selected = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
+        if (selected) setTabStop(selected);
+      });
       button.addEventListener("click", () => chooseScopeTab(button.dataset.scopeChoice));
     });
     window.addEventListener("popstate", () => {
@@ -3053,7 +3117,7 @@
       cover.append(image);
     } else {
       cover.classList.add("subject-row__cover--missing");
-      cover.innerHTML = "<span>ARCHIVE</span>";
+      cover.innerHTML = "<span>暂无封面</span>";
     }
     button.append(cover);
     const content = document.createElement("span");
@@ -3082,7 +3146,7 @@
     const metadataGrid = document.createElement("span");
     metadataGrid.className = "subject-row__meta-grid";
     metadataGrid.setAttribute("aria-hidden", "true");
-    metadataGrid.textContent = [record.media, archive.hasEpisodeCount(record.episode_count) ? `${record.episode_count}话` : "", compactGridDate(record.air_date), archive.sourceLabel(record.source), record.quarter || ""]
+    metadataGrid.textContent = [record.media, archive.hasEpisodeCount(record.episode_count) ? `${record.episode_count}话` : "", compactGridDate(record.air_date), archive.sourceLabel(record.source)]
       .filter(Boolean).join(" · ");
     metadata.append(metadataFull, metadataGrid);
     content.append(metadata);
@@ -3221,10 +3285,10 @@
       const summary = localIssue
         ? localIssue
         : `当前结果 ${result.total} 条播出记录（${currentSubjects} 部作品）；覆盖 ${localCoverage.verifiedQuarters.length} 个季度。`;
-      selectors.scopePanel.innerHTML = `<p class="workspace-panel__code">LOCAL SNAPSHOT</p><h2>${heading}</h2>
+      selectors.scopePanel.innerHTML = `<p class="workspace-panel__code">离线概览</p><h2>${heading}</h2>
         <p class="workspace-panel__lead">${esc(localCoverageText())}</p>
-        <dl class="scope-facts"><div><dt>TV</dt><dd>${counts.tv}</dd></div><div><dt>MOVIE</dt><dd>${counts.movie}</dd></div>
-        <div><dt>PREMIERE</dt><dd>${counts.premiere}</dd></div><div><dt>CONTINUING</dt><dd>${counts.continuing}</dd></div></dl>
+        <dl class="scope-facts"><div><dt>电视动画</dt><dd>${counts.tv}</dd></div><div><dt>剧场版</dt><dd>${counts.movie}</dd></div>
+        <div><dt>首播</dt><dd>${counts.premiere}</dd></div><div><dt>续播</dt><dd>${counts.continuing}</dd></div></dl>
         <p class="workspace-panel__summary" data-scope-summary>${esc(summary)}</p>`;
       renderLocalStatus();
       return;
@@ -3232,11 +3296,11 @@
     const label = state.scope.kind === "range"
       ? `${state.scope.value.from}—${state.scope.value.to}`
       : state.scope.value;
-    selectors.scopePanel.innerHTML = `<p class="workspace-panel__code">ARCHIVE SCOPE</p><h2>${esc(label)}</h2>
-      <p class="workspace-panel__lead">范围内每个 quarter appearance 都保留其原始坐标。</p>
-      <dl class="scope-facts"><div><dt>TV</dt><dd>${counts.tv}</dd></div><div><dt>MOVIE</dt><dd>${counts.movie}</dd></div>
-      <div><dt>PREMIERE</dt><dd>${counts.premiere}</dd></div><div><dt>CONTINUING</dt><dd>${counts.continuing}</dd></div></dl>
-      <p class="workspace-panel__summary" data-scope-summary>当前结果 ${result.total} / ${records.length} 部 appearance。</p>`;
+    selectors.scopePanel.innerHTML = `<p class="workspace-panel__code">播出概览</p><h2>${esc(label)}</h2>
+      <p class="workspace-panel__lead">同一作品在不同季度的播出分别计入。</p>
+      <dl class="scope-facts"><div><dt>电视动画</dt><dd>${counts.tv}</dd></div><div><dt>剧场版</dt><dd>${counts.movie}</dd></div>
+      <div><dt>首播</dt><dd>${counts.premiere}</dd></div><div><dt>续播</dt><dd>${counts.continuing}</dd></div></dl>
+      <p class="workspace-panel__summary" data-scope-summary>当前结果 ${result.total} / ${records.length} 条播出记录。</p>`;
   }
 
   function renderScopeSummary(result) {
@@ -3246,7 +3310,7 @@
       ? localIssue
         ? localIssue
         : `当前结果 ${result.total} 条播出记录（${new Set(result.all.map((record) => record.id)).size} 部作品）；覆盖 ${localCoverage?.verifiedQuarters.length || 0} 个季度。`
-      : `当前结果 ${result.total} / ${records.length} 部 appearance。`;
+      : `当前结果 ${result.total} / ${records.length} 条播出记录。`;
     if (summaryNode.textContent !== text) summaryNode.textContent = text;
   }
 
@@ -3312,7 +3376,7 @@
         ? localIssue
           ? localIssue
           : `当前结果 ${result.total} 条播出记录（${new Set(result.all.map((record) => record.id)).size} 部作品） · 本机覆盖 ${localCoverage?.verifiedQuarters.length || 0} 个季度`
-        : `${result.total} / ${total} 部 appearance · 第 ${result.page} / ${result.pageCount} 页`;
+        : `${result.total} / ${total} 条播出记录 · 第 ${result.page} / ${result.pageCount} 页`;
       if (selectors.summary.textContent !== text) selectors.summary.textContent = text;
     }
     const hideNoResults = result.total !== 0 || Boolean(localIssue);
@@ -3473,20 +3537,8 @@
     return state.filters.sources.length + state.filters.tags.length + state.filters.sections.length;
   }
 
-  function cloneFilters(filters) {
-    return {
-      sources: [...(filters.sources || [])],
-      tags: [...(filters.tags || [])],
-      sections: [...(filters.sections || [])],
-    };
-  }
-
-  function beginFilterDraft() {
-    state.draftFilters = window.innerWidth < 768 ? cloneFilters(state.filters) : null;
-  }
-
   function discardFilterDraft() {
-    state.draftFilters = null;
+    state.filterDraft = null;
   }
 
   function cancelMobileFilterForHistoryTraversal() {
@@ -3497,22 +3549,20 @@
     return true;
   }
 
-  function applyFilterDraft() {
-    if (!state.draftFilters) return;
-    state.filters = state.draftFilters;
-    state.draftFilters = null;
-    state.page = 1;
-    clearSelection(false);
-  }
-
   function closeFilterAndRestoreFocus(applyDraft = false) {
     archive.withResultMotion("filter", root, () => {
-      if (applyDraft) applyFilterDraft();
-      else discardFilterDraft();
-      closeFilter();
+      const committed = applyDraft && archive.commitFilterDraft(state, selectors.search);
+      if (committed) {
+        // closeFilter() can replace the old route to clear its detail hash.
+        // Keep that history entry intact so Back restores the previous search.
+        clearSelection(false);
+      } else {
+        discardFilterDraft();
+        closeFilter();
+      }
       render();
+      if (committed) writeArchiveUrl();
     });
-    if (applyDraft) writeArchiveUrl();
     root.querySelector("[data-filter-toggle]")?.focus();
     restoreListScroll();
   }
@@ -3540,7 +3590,7 @@
     const cover = record.cover || record.cover_url;
     const coverHtml = cover
       ? `<button type="button" class="detail-cover-button" data-lightbox aria-label="查看封面"><img src="../${esc(String(cover))}" alt="${esc(record.preferred_title)}" width="180" height="270"></button>`
-      : `<div class="detail-cover detail-cover--missing"><span>ARCHIVE</span></div>`;
+      : `<div class="detail-cover detail-cover--missing"><span>暂无封面</span></div>`;
     const tags = (record.allowed_tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`).join("");
     const summary = record.display_summary || "";
     const facts = [
@@ -3745,143 +3795,15 @@
   }
 
   function renderFilterPanel() {
-    if (!selectors.filterPanel || state.workspaceMode !== "filter") return;
-    const panelFilters = state.draftFilters || state.filters;
-    const panelState = { ...state, filters: panelFilters };
-    const options = archive.filterOptionMetadata(records, panelState);
-    selectors.filterPanel.innerHTML = `<div class="filter-panel__head"><p class="workspace-panel__code">FILTER WORKSPACE</p><button type="button" class="detail-close" data-filter-close aria-label="关闭筛选"><span aria-hidden="true">×</span><span class="detail-close__back">返回结果</span></button></div><h2>筛选资料</h2><p class="filter-workspace-summary" data-filter-workspace-summary></p><div class="active-filter-strip filter-workspace-active" data-filter-workspace-active hidden></div><button type="button" class="text-button filter-workspace-clear" data-filter-workspace-clear>清除全部筛选</button><label class="filter-option-search"><span class="sr-only">搜索筛选选项</span><input type="search" data-filter-option-search placeholder="搜索选项名称"></label>`;
-    const result = archive.applyPipeline(records, panelState);
-    const workspaceSummary = selectors.filterPanel.querySelector("[data-filter-workspace-summary]");
-    if (workspaceSummary) workspaceSummary.textContent = `当前结果 ${result.total} 部`;
-    const workspaceActive = selectors.filterPanel.querySelector("[data-filter-workspace-active]");
-    const activeValues = [
-      ...(state.query ? [{ label: `搜索：${state.query}`, type: "query", value: state.query }] : []),
-      ...panelFilters.sources.map((value) => ({ label: `来源：${archive.sourceLabel(value)}`, type: "sources", value })),
-      ...panelFilters.tags.map((value) => ({ label: `标签：${value}`, type: "tags", value })),
-      ...panelFilters.sections.map((value) => ({ label: `分区：${archive.appearanceLabel(value)}`, type: "sections", value })),
-    ];
-    if (workspaceActive) {
-      workspaceActive.hidden = activeValues.length === 0;
-      activeValues.forEach((item) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "active-filter";
-        button.textContent = `${item.label} ×`;
-        button.addEventListener("click", () => {
-          if (item.type === "query") {
-            state.query = "";
-            if (selectors.search) selectors.search.value = "";
-          } else {
-            panelFilters[item.type] = panelFilters[item.type].filter((value) => value !== item.value);
-          }
-          if (!state.draftFilters) {
-            state.page = 1;
-            state.workspaceMode = "filter";
-            render();
-            writeCurrentArchiveUrl();
-          }
-          renderFilterPanel();
-        });
-        workspaceActive.append(button);
-      });
-    }
-    const workspaceClear = selectors.filterPanel.querySelector("[data-filter-workspace-clear]");
-    if (workspaceClear) {
-      workspaceClear.disabled = activeValues.length === 0;
-      workspaceClear.addEventListener("click", () => {
-        state.query = "";
-        state.filterOptionQuery = "";
-        if (state.draftFilters) {
-          state.draftFilters = { sources: [], tags: [], sections: [] };
-        } else {
-          state.filters = { sources: [], tags: [], sections: [] };
-        }
-        if (selectors.search) selectors.search.value = "";
-        state.workspaceMode = "filter";
-        renderFilterPanel();
-        if (!state.draftFilters) {
-          state.page = 1;
-          clearSelection(false);
-          render();
-          writeArchiveUrl();
-        } else {
-          writeArchiveUrl({ replace: true });
-        }
-      });
-    }
-    const optionSearch = selectors.filterPanel.querySelector("[data-filter-option-search]");
-    if (optionSearch) optionSearch.value = state.filterOptionQuery;
-    const applyOptionQuery = () => {
-      const query = archive.normalize(state.filterOptionQuery);
-      selectors.filterPanel.querySelectorAll("[data-filter-option]").forEach((option) => {
-        const selected = option.querySelector("input")?.checked === true;
-        option.hidden = Boolean(
-          query
-          && option.dataset.filterOption?.includes(query) === false
-          && !selected
-        );
-      });
-    };
-    optionSearch?.addEventListener("input", () => {
-      state.filterOptionQuery = optionSearch.value;
-      applyOptionQuery();
+    archive.renderFilterEditor({
+      panel: selectors.filterPanel, state, records, search: selectors.search,
+      onChange(clearAll) {
+        if (clearAll) clearSelection(false);
+        render();
+        writeCurrentArchiveUrl();
+      },
+      onClose: closeFilterAndRestoreFocus,
     });
-    Object.entries(options).forEach(([group, values]) => {
-      if (values.length <= 1) return;
-      const fieldset = document.createElement("fieldset");
-      fieldset.className = "filter-group";
-      const legend = document.createElement("legend");
-      legend.textContent = group === "sources" ? "来源" : group === "tags" ? "标签" : "TV 分区";
-      fieldset.append(legend);
-      values.forEach((option) => {
-        const { value, label: optionLabel, count, selected } = option;
-        const label = document.createElement("label");
-        label.className = "filter-option";
-        const shown = optionLabel;
-        label.dataset.filterOption = archive.normalize(shown);
-        label.dataset.filterOptionCount = String(count);
-        label.classList.toggle("is-selected", selected);
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.dataset.filterGroup = group;
-        input.dataset.filterValue = value;
-        input.checked = selected;
-        input.setAttribute("aria-label", shown);
-        input.addEventListener("change", () => {
-          const target = state.draftFilters || state.filters;
-          target[group] = input.checked ? [...target[group], value] : target[group].filter((item) => item !== value);
-          if (!state.draftFilters) {
-            state.page = 1;
-            state.workspaceMode = "filter";
-            render();
-            writeCurrentArchiveUrl();
-          }
-          renderFilterPanel();
-          const replacement = [...selectors.filterPanel.querySelectorAll("[data-filter-group]")]
-            .find((candidate) => candidate.dataset.filterGroup === group
-              && candidate.dataset.filterValue === value);
-          (replacement || selectors.filterPanel.querySelector("[data-filter-option-search]"))?.focus();
-        });
-        const countNode = document.createElement("span");
-        countNode.className = "filter-option__count";
-        countNode.textContent = String(count);
-        label.append(input, document.createTextNode(shown), countNode);
-        fieldset.append(label);
-      });
-      selectors.filterPanel.append(fieldset);
-    });
-    applyOptionQuery();
-    const apply = document.createElement("button");
-    apply.type = "button";
-    apply.className = "filter-apply-mobile button button--ink";
-    apply.textContent = `返回结果 · ${result.total} 部`;
-    apply.setAttribute("aria-label", `返回结果，当前 ${result.total} 部`);
-    apply.addEventListener("click", () => closeFilterAndRestoreFocus(true));
-    selectors.filterPanel.append(apply);
-    selectors.filterPanel.querySelector("[data-filter-close]")?.addEventListener(
-      "click",
-      () => closeFilterAndRestoreFocus(false),
-    );
   }
 
   function bindControls() {
@@ -3942,7 +3864,7 @@
       if (state.workspaceMode === "filter") closeFilterAndRestoreFocus(false);
       else {
         if (window.innerWidth < 768) state.listScrollTop = window.scrollY;
-        beginFilterDraft();
+        archive.beginFilterDraft(state);
         state.workspaceMode = "filter";
       }
       renderFilterPanel();
@@ -4098,13 +4020,13 @@
       if (selectors.summary) selectors.summary.textContent = "正在校验本机已下载的季度资料…";
       if (selectors.localStatus) selectors.localStatus.textContent = "正在校验本机已下载的季度资料…";
       if (selectors.scopePanel) {
-        selectors.scopePanel.innerHTML = '<p class="workspace-panel__code">LOCAL SNAPSHOT</p><h2>正在检查本机资料</h2><p class="loading-state">正在验证活动季度的数据完整性…</p>';
+        selectors.scopePanel.innerHTML = '<p class="workspace-panel__code">离线概览</p><h2>正在检查本机资料</h2><p class="loading-state">正在验证活动季度的数据完整性…</p>';
       }
     } else {
       if (selectors.summary) selectors.summary.textContent = "正在读取范围目录…";
       if (selectors.scopePanel) {
         const label = kind === "range" ? `${normalized.from}—${normalized.to}` : normalized;
-        selectors.scopePanel.innerHTML = `<p class="workspace-panel__code">ARCHIVE SCOPE</p><h2>${esc(label)}</h2><p class="loading-state">正在读取范围目录…</p>`;
+        selectors.scopePanel.innerHTML = `<p class="workspace-panel__code">播出概览</p><h2>${esc(label)}</h2><p class="loading-state">正在读取范围目录…</p>`;
       }
     }
 

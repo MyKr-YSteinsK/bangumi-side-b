@@ -40,6 +40,7 @@ from bgm_side_b.build.fingerprint import (
     read_build_state,
     shared_fingerprint,
 )
+from bgm_side_b.build.site_art import COAST, MARK
 from bgm_side_b.build.site_manifests import (
     offline_manifest_bytes,
     pwa_shell_manifest,
@@ -96,7 +97,7 @@ from bgm_side_b.database import Database
 from bgm_side_b.domain import Quarter
 from bgm_side_b.progress import NullProgressReporter, ProgressReporter
 
-_THEME_COLOR = "#17201d"
+_THEME_COLOR = "#f8f9fc"
 
 
 class UnifiedSiteBuilder:
@@ -885,60 +886,72 @@ def _root_html(app_assets: tuple[str, ...]) -> bytes:
     )
 
 
+def _media_switch() -> str:
+    return (
+        '<div class="mode-switch" role="tablist" aria-label="媒体类型">'
+        '<button type="button" role="tab" data-media-mode="tv" aria-selected="true">TV</button>'
+        '<button type="button" role="tab" data-media-mode="movie" aria-selected="false">剧场版</button></div>'
+    )
+
+
+def _browse_controls(*, quarter: bool) -> str:
+    return (
+        '<div class="browser-controls">'
+        + (_media_switch() if quarter else "")
+        + '<label class="search-field"><span class="sr-only">搜索作品</span>'
+        '<input type="search" data-search placeholder="搜索片名、别名或 ID" autocomplete="off"></label>'
+        '<button type="button" class="control-button" data-filter-toggle aria-expanded="false" aria-controls="filter-panel">筛选 <span data-filter-count></span></button>'
+        '<button type="button" class="control-button" data-sort-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="sort-popover">评分：高到低</button>'
+        '<div class="page-size"><div data-page-size aria-label="每页数量"></div></div>'
+        '<div class="view-switch" role="group" aria-label="结果视图">'
+        '<button type="button" data-view-mode="grid" aria-pressed="true" aria-label="网格视图" title="网格视图"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M2 2h7v7H2zM11 2h7v7h-7zM2 11h7v7H2zM11 11h7v7h-7z"/></svg></button>'
+        '<button type="button" data-view-mode="list" aria-pressed="false" aria-label="列表视图" title="列表视图"><svg viewBox="0 0 20 20" aria-hidden="true"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 4h1m4 0h9M3 10h1m4 0h9M3 16h1m4 0h9"/></svg></button></div></div>'
+        '<div class="sort-popover" id="sort-popover" data-sort-popover role="menu" aria-label="排序" hidden></div>'
+        '<div class="active-filter-strip" data-active-filters hidden></div>'
+    )
+
+
 def _archive_html(app_assets: tuple[str, ...]) -> bytes:
     body = (
         _site_header("../index.html", "../archive/index.html", "../settings/index.html", "ARCHIVE")
         + '<main id="main-content" tabindex="-1" class="archive-page" data-archive-app data-page="archive" data-workspace-mode="scope" data-view-mode="grid" '
         f'data-archive-index-url="../data/archive-index.json" data-site-root="../" data-cover-preview-rule="{cover_preview_rule_id()}" aria-busy="true">'
         '<section class="archive-intro">'
-        '<p class="archive-intro__code">ARCHIVE / INDEX</p>'
-        '<div><h1>播出档案</h1><p class="archive-intro__summary">'
-        '按季度坐标回看已核验的电视与剧场版资料。</p></div></section>'
+        f'{COAST}<div><h1>播出档案</h1>'
+        '<p class="archive-intro__summary">按时间浏览电视动画与剧场版</p></div></section>'
         '<section class="archive-selector" aria-label="Archive scope">'
         '<div class="scope-tabs" role="tablist" aria-label="时间范围">'
-        '<button type="button" role="tab" data-scope-choice="quarter" aria-selected="false" tabindex="-1">QUARTER</button>'
-        '<button type="button" role="tab" data-scope-choice="year" aria-selected="true">YEAR</button>'
-        '<button type="button" role="tab" data-scope-choice="range" aria-selected="false" tabindex="-1">YEAR RANGE</button>'
-        '<button type="button" role="tab" data-scope-choice="local" aria-selected="false" tabindex="-1">仅本机</button>'
+        '<button type="button" role="tab" id="scope-tab-quarter" aria-controls="scope-panel-quarter" data-scope-choice="quarter" aria-selected="false" tabindex="-1">季度</button>'
+        '<button type="button" role="tab" id="scope-tab-year" aria-controls="scope-panel-year" data-scope-choice="year" aria-selected="true">年度</button>'
+        '<button type="button" role="tab" id="scope-tab-range" aria-controls="scope-panel-range" data-scope-choice="range" aria-selected="false" tabindex="-1">跨年</button>'
+        '<button type="button" role="tab" id="scope-tab-local" aria-controls="scope-panel-local" data-scope-choice="local" aria-selected="false" tabindex="-1">仅本机</button>'
         '</div>'
-        '<div class="archive-selector__panel" data-archive-quarter-selector role="tabpanel" hidden>'
+        '<div class="archive-selector__panel" id="scope-panel-quarter" aria-labelledby="scope-tab-quarter" data-archive-quarter-selector role="tabpanel" hidden>'
         '<p class="loading-state">正在读取季度索引…</p></div>'
-        '<div class="archive-selector__panel" data-archive-year-selector role="tabpanel">'
+        '<div class="archive-selector__panel" id="scope-panel-year" aria-labelledby="scope-tab-year" data-archive-year-selector role="tabpanel">'
         '<span class="field-label" id="archive-year-label">年份</span>'
         '<div id="archive-year" data-archive-year-select aria-labelledby="archive-year-label"></div></div>'
-        '<div class="archive-selector__panel archive-range" data-archive-range-selector role="tabpanel" hidden>'
+        '<div class="archive-selector__panel archive-range" id="scope-panel-range" aria-labelledby="scope-tab-range" data-archive-range-selector role="tabpanel" hidden>'
         '<label class="field-label" for="archive-from">起始年份</label>'
         '<input id="archive-from" data-archive-from inputmode="numeric" type="number" disabled>'
         '<label class="field-label" for="archive-to">结束年份</label>'
         '<input id="archive-to" data-archive-to inputmode="numeric" type="number" disabled>'
-        '<div class="archive-range__shortcuts"><button type="button" data-range-shortcut="5" disabled>5Y</button>'
-        '<button type="button" data-range-shortcut="10" disabled>10Y</button><button type="button" data-range-shortcut="all" disabled>ALL</button></div>'
+        '<div class="archive-range__shortcuts"><button type="button" data-range-shortcut="5" disabled>近 5 年</button>'
+        '<button type="button" data-range-shortcut="10" disabled>近 10 年</button><button type="button" data-range-shortcut="all" disabled>全部</button></div>'
         '<button type="button" class="button button--ink" data-range-apply disabled>显示范围</button></div>'
-        '<div class="archive-selector__panel archive-local" data-archive-local-selector role="tabpanel" hidden>'
+        '<div class="archive-selector__panel archive-local" id="scope-panel-local" aria-labelledby="scope-tab-local" data-archive-local-selector role="tabpanel" hidden>'
         '<p>仅查询此设备中已下载并通过完整性校验的季度资料，不读取年度目录或网络补全。</p>'
         '<p data-local-status role="status" aria-live="polite">选择后读取本机可用季度。</p>'
         '<a href="../settings/index.html">管理离线季度 · Settings</a></div>'
         '</section>'
         '<section class="archive-browser" data-archive-browser aria-busy="true">'
         '<div class="archive-browser__toolbar">'
-        '<div class="mode-switch" role="tablist" aria-label="媒体类型">'
-        '<button type="button" role="tab" data-media-mode="tv" aria-selected="true">TV</button>'
-        '<button type="button" role="tab" data-media-mode="movie" aria-selected="false">MOVIE</button></div>'
-        '<div class="archive-browser__scope" data-archive-scope-label></div></div>'
+        + _media_switch()
+        + '<div class="archive-browser__scope" data-archive-scope-label></div></div>'
         '<div class="archive-layout" data-archive-layout>'
         '<section class="master-pane" aria-label="Archive results" aria-busy="true" inert>'
-        '<div class="browser-controls">'
-        '<label class="search-field"><span class="sr-only">搜索作品</span>'
-        '<input type="search" data-search placeholder="搜索标题、别名或 Bangumi ID" autocomplete="off"></label>'
-        '<button type="button" class="control-button" data-filter-toggle aria-expanded="false" aria-controls="filter-panel">筛选 <span data-filter-count></span></button>'
-        '<button type="button" class="control-button" data-sort-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="sort-popover">评分：高到低</button>'
-        '<span class="page-size"><span class="sr-only">每页数量</span><div data-page-size aria-label="每页数量"></div></span>'
-        '<div class="view-switch" role="group" aria-label="结果视图">'
-        '<button type="button" data-view-mode="grid" aria-pressed="true">GRID</button>'
-        '<button type="button" data-view-mode="list" aria-pressed="false">LIST</button></div></div>'
-        '<div class="sort-popover" id="sort-popover" data-sort-popover role="menu" aria-label="排序" hidden></div>'
-        '<div class="active-filter-strip" data-active-filters hidden></div>'
-        '<p class="results-summary" data-results-summary>正在读取档案索引…</p>'
+        + _browse_controls(quarter=False)
+        + '<p class="results-summary" data-results-summary>正在读取档案索引…</p>'
         '<div class="archive-pending-space" data-archive-pending aria-hidden="true" inert></div>'
         '<div class="results-sections" data-list-sections></div>'
         '<p class="no-results" data-no-results hidden><strong>没有找到匹配作品</strong><br><span class="no-results__code">NO MATCH / 00</span> <button type="button" class="text-button" data-clear-all>清除筛选</button></p>'
@@ -961,6 +974,15 @@ def _archive_html(app_assets: tuple[str, ...]) -> bytes:
     )
 
 
+def _theme_choice(value: str, label: str, icon: str) -> str:
+    return (
+        f'<button type="button" data-theme-choice="{value}" aria-pressed="false">'
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{icon}"/></svg>'
+        f'{label}</button>'
+    )
+
+
 def _settings_html(
     app_assets: tuple[str, ...], changelog: ChangelogDocument, app_version: str
 ) -> bytes:
@@ -968,9 +990,15 @@ def _settings_html(
         _site_header("../index.html", "../archive/index.html", "../settings/index.html", "SETTINGS")
         + '<main id="main-content" tabindex="-1" class="reference-page settings-page" data-pwa-settings '
         'data-archive-index-url="../data/archive-index.json"><section class="archive-intro">'
-        '<p class="archive-intro__code">SETTINGS / LOCAL</p><div><h1>设置</h1>'
+        '<div><h1>设置</h1>'
         '<p class="archive-intro__summary">管理离线季度、下载任务、存储与应用。</p>'
-        '</div></section><div class="settings-sections">'
+        '</div></section>'
+        '<section class="appearance" aria-labelledby="appearance-title"><h2 id="appearance-title">外观</h2>'
+        '<div class="theme-picker" role="group" aria-labelledby="appearance-title">'
+        + _theme_choice("system", "跟随系统", "M3 4h18v13H3zM12 17v4m-5 0h10")
+        + _theme_choice("light", "浅色", "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5")
+        + _theme_choice("dark", "深色", "M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z")
+        + '</div></section><div class="settings-sections">'
         '<section class="settings-section" aria-labelledby="settings-offline-title">'
         '<header><p>01 / OFFLINE ARCHIVE</p><h2 id="settings-offline-title">离线季度</h2></header>'
         '<div class="settings-offline-content"><div data-settings-quarters>'
@@ -1088,13 +1116,13 @@ def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
         if label is None:
             return (
                 f'<span class="quarter-nav__item is-disabled" '
-                f'data-quarter-{relation} aria-disabled="true">—</span>'
+                f'data-quarter-{relation} aria-disabled="true" aria-hidden="true">{"‹" if relation == "prev" else "›"}</span>'
             )
         return (
-            f'<a class="quarter-nav__item" data-quarter-{relation} '
+            f'<a class="quarter-nav__item" aria-label="{"上一季" if relation == "prev" else "下一季"} {html.escape(label)}" data-quarter-{relation} '
             f'href="../{html.escape(label, quote=True)}/index.html">'
             f'<span aria-hidden="true">{"‹" if relation == "prev" else "›"}</span>'
-            f'<strong>{html.escape(label)}</strong></a>'
+            "</a>"
         )
 
     years = sorted({label[:4] for label in labels}, reverse=True)
@@ -1124,7 +1152,7 @@ def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
 
     return (
         '<nav class="quarter-nav" data-quarter-nav aria-label="季度快速切换">'
-        '<span class="quarter-nav__label">QUARTER</span><div class="quarter-nav__items">'
+        '<div class="quarter-nav__items">'
         f'{item(previous, "prev")}'
         f'<button type="button" class="quarter-nav__item is-current" '
         'data-quarter-selector aria-expanded="false" aria-controls="quarter-sheet">'
@@ -1147,6 +1175,7 @@ def _quarter_html(
     data_revision: str,
 ) -> bytes:
     label = html.escape(quarter.quarter)
+    season = {"01": "冬", "04": "春", "07": "夏", "10": "秋"}[label[-2:]]
     sections = (
         (
             "tv",
@@ -1178,7 +1207,7 @@ def _quarter_html(
             "../index.html",
             "../archive/index.html",
             "../settings/index.html",
-            f"QUARTER / {quarter.quarter}",
+            "QUARTER",
             quarter=quarter.quarter,
         )
         + f'<main id="main-content" tabindex="-1" class="quarter-page season-{html.escape(quarter.quarter[-2:])}" '
@@ -1187,27 +1216,14 @@ def _quarter_html(
         f'data-count-tv="{counts["tv"]}" data-count-movie="{counts["movie"]}" '
         f'data-count-premiere="{counts["premiere"]}" data-count-continuing="{counts["continuing"]}">'
         '<section class="archive-intro archive-intro--quarter">'
-        f'<p class="archive-intro__code">QUARTER / {label}</p><div>'
-        f'<h1>{label[:4]}<span>—</span>{label[-2:]}</h1>'
-        '<p class="archive-intro__summary">日本播出档案 · 已核验资料</p></div></section>'
+        f'{COAST}<div><h1>{label[:4]} 年 {season}季</h1>'
+        f'<p class="archive-intro__summary">{int(label[-2:])} 月新番与续播 · 共 {counts["tv"] + counts["movie"]} 部</p></div>'
         + _quarter_navigation(quarter.quarter, available_quarters)
+        + '</section>'
         + '<section class="archive-layout" data-quarter-layout>'
         '<section class="master-pane" aria-label="Quarter results">'
-        '<div class="browser-controls">'
-        '<div class="mode-switch" role="tablist" aria-label="媒体类型">'
-        '<button type="button" role="tab" data-media-mode="tv" aria-selected="true">TV</button>'
-        '<button type="button" role="tab" data-media-mode="movie" aria-selected="false">MOVIE</button></div>'
-        '<label class="search-field"><span class="sr-only">搜索作品</span>'
-        '<input type="search" data-search placeholder="搜索标题、别名或 Bangumi ID" autocomplete="off"></label>'
-        '<button type="button" class="control-button" data-filter-toggle aria-expanded="false" aria-controls="filter-panel">筛选 <span data-filter-count></span></button>'
-        '<button type="button" class="control-button" data-sort-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="sort-popover">评分：高到低</button>'
-        '<span class="page-size"><span class="sr-only">每页数量</span><div data-page-size aria-label="每页数量"></div></span>'
-        '<div class="view-switch" role="group" aria-label="结果视图">'
-        '<button type="button" data-view-mode="grid" aria-pressed="true">GRID</button>'
-        '<button type="button" data-view-mode="list" aria-pressed="false">LIST</button></div></div>'
-        '<div class="sort-popover" id="sort-popover" data-sort-popover role="menu" aria-label="排序" hidden></div>'
-        '<div class="active-filter-strip" data-active-filters hidden></div>'
-        '<p class="results-summary" data-results-summary></p>'
+        + _browse_controls(quarter=True)
+        + '<p class="results-summary" data-results-summary></p>'
         f'<div class="results-sections" data-list-sections>{rendered}</div>'
         '<p class="no-results" data-no-results hidden><strong>没有找到匹配作品</strong><br><span class="no-results__code">NO MATCH / 00</span> <button type="button" class="text-button" data-clear-all>清除筛选</button></p>'
         '<nav class="pager" data-pager aria-label="结果分页"></nav></section>'
@@ -1365,7 +1381,7 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
 
 def _cover_markup(cover: object, sequence: int, subject_id: int) -> str:
     if not cover:
-        return '<span class="subject-row__cover subject-row__cover--missing" aria-label="缺少封面"><span>ARCHIVE</span></span>'
+        return '<span class="subject-row__cover subject-row__cover--missing" aria-label="缺少封面"><span>暂无封面</span></span>'
     original = str(cover)
     path = cover_preview_path(original) or original
     fallback = (
@@ -1388,6 +1404,9 @@ def _site_header(
     *,
     quarter: str | None = None,
 ) -> str:
+    def current(section: str) -> str:
+        return ' aria-current="page"' if code == section else ""
+
     offline = ""
     if quarter:
         offline = (
@@ -1398,20 +1417,19 @@ def _site_header(
             '<div data-mobile-quarter-offline-actions></div></section>'
         )
     return (
-        '<header class="site-header"><div class="site-header__rule">'
-        '<p>Bangumi Side B / 日本播出档案</p>'
-        f'<p>{html.escape(code)}</p></div><div class="site-header__brand">'
-        f'<a class="brand" href="{html.escape(home_href, quote=True)}">Bangumi Side B</a>'
+        '<header class="site-header"><div class="site-header__brand">'
+        f'<a class="brand" href="{html.escape(home_href, quote=True)}">{MARK}Bangumi Side B</a>'
         '<nav class="site-nav" aria-label="主导航">'
-        f'<a href="{html.escape(archive_href, quote=True)}">档案</a>'
-        f'<a href="{html.escape(settings_href, quote=True)}">Settings</a></nav>'
+        f'<a href="{html.escape(home_href, quote=True)}"{current("QUARTER")}>季度</a>'
+        f'<a href="{html.escape(archive_href, quote=True)}"{current("ARCHIVE")}>档案</a>'
+        f'<a href="{html.escape(settings_href, quote=True)}"{current("SETTINGS")}>设置</a></nav>'
         '<button type="button" class="mobile-menu-toggle" data-mobile-menu-toggle '
-        'aria-expanded="false" aria-controls="mobile-menu">菜单</button>'
+        'aria-expanded="false" aria-controls="mobile-menu" aria-label="菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 8h16M4 16h16"/></svg></button>'
         '<div class="mobile-menu" id="mobile-menu" data-mobile-menu '
         'data-menu-open="false" popover="auto">'
         '<nav class="mobile-menu__links" aria-label="次级导航">'
         f'<a href="{html.escape(archive_href, quote=True)}">档案</a>'
-        f'<a href="{html.escape(settings_href + "#settings-offline-title", quote=True)}">离线与设置</a>'
+        f'<a href="{html.escape(settings_href, quote=True)}">离线与设置</a>'
         f'<a href="{html.escape(settings_href + "#settings-changelog-title", quote=True)}">更新日志</a>'
         f'<a href="{html.escape(settings_href + "#settings-app-title", quote=True)}">关于</a>'
         f'</nav>{offline}</div></div></header>'
@@ -1440,9 +1458,14 @@ def _page(
         f"<title>{html.escape(title)}</title>"
         f'<link rel="manifest" href="{prefix}manifest.webmanifest">'
         f'<link rel="icon" href="{prefix}icons/favicon.svg" type="image/svg+xml">'
-        '<script>(function(){try{var mode=localStorage.getItem("bsb-browse-view-mode");'
+        '<script>(function(){var theme;try{theme=localStorage.getItem("bsb-theme");'
+        'var mode=localStorage.getItem("bsb-browse-view-mode");'
         'if(mode==="grid"||mode==="list")document.documentElement.dataset.browseViewMode=mode;'
-        '}catch(_){}})();</script>'
+        '}catch(_){}'
+        'var dark=theme==="dark"||(theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);'
+        'document.documentElement.dataset.theme=dark?"dark":"light";'
+        'if(dark)document.querySelector("meta[name=theme-color]").content="#10121b";'
+        '})();</script>'
         f'<link rel="stylesheet" href="{css_href}"></head>'
         f"<body{class_attr}{attributes}>"
         '<a class="skip-link" href="#main-content">跳到主要内容</a>'

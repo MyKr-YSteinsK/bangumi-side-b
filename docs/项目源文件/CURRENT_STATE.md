@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-83 R1 · 双主题与浏览重设计
+
+2026-12-12 · 源码 0.11.0 · [Issue #11](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/11)。接续 Plan-82 的 `c2fa3fc`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48924906670)）。设置提供跟随系统、浅色和深色。更新中文导航、季节插画、卡片与列表、档案范围、工具栏和设置。手机筛选取消保留搜索词，范围切换支持方向键与确认。未更改数据范围、缓存协议和发布流程。
+
+[同样本复测](体验升级路线.md#改版复测) 中 1440px 档案首卡上移 284px，393px 上移 53px。Chromium 与 WebKit 核对网格、列表、控件命中、主题首帧、标题与元信息对比度、存储受限及系统变化。减弱动态效果时关闭全局 CSS 过渡，修正 WebKit 跨标签页换色时文字可能落后于底色的问题。Chromium 验证已下载季度与设置页断网重开。完整 PWA 组 81 项、Chromium 冒烟 21 项通过。首帧回归改用真实版本化脚本请求控制放行，末轮主题、视图和减弱动效定向复验 26 项通过。仅本机浏览器自动化，无真机结果、真实同步或 Pages 发布。交付与 CI 以 Issue 回执为准。
+
 ## Plan-82 体验评审与开发流程
 
 2026-12-12 从 `37cb01f2a1af0bbf5306e435f05a9b1ff82e8361`（0.10.3，main 与实际上游一致）接续。Pages 来源仍为 `d413753495992b4202290ddddd09a9153dfd209a`。本批更新规划与合同，产品代码未变。[Issue #10](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/10) · [体验升级路线](体验升级路线.md)

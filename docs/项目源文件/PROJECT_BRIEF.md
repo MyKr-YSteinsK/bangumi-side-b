@@ -6,7 +6,7 @@ Bangumi Side B 将可核验的 Bangumi 事实编成日本动画季度档案。�
 
 - 当前范围是 Japanese Anime（`type == 2`）的 TV 与剧场版。TV 的首播和续播是不同季度条目，剧场版只有首播。WEB、OVA、OAD、人员资料、角色和声优图片在当前范围外。
 - Browse/Search 提供候选；canonical detail 和结构化 evidence 确定事实。查不清时按照规则处理，保留需要人工决定的 REVIEW 并区分不足证据与事实冲突。数据库中可发布季度随授权维护变化，缺失季度按实际状态显示。
-- 在线用户可直接使用站点。Quarter 保持移动端连续浏览，Archive 提供分页、搜索、筛选与分享已应用的范围和 occurrence。移动详情使用全宽单栏并保持背景列表位置，移动筛选以草稿应用，返回或关闭放弃未应用项。保留本地动效和 reduced-motion 行为。PWA 短名称为 `Side B`。
+- 在线用户可直接使用站点。Quarter 保持移动端连续浏览，Archive 提供分页、搜索、筛选与分享已应用的范围和 occurrence。移动详情使用全宽单栏并保持背景列表位置，移动筛选以草稿应用，返回或关闭放弃未应用项。保留本地动效和 reduced-motion 行为。外观默认跟随系统，也可在设置中固定浅色或深色。PWA 短名称为 `Side B`。
 
 ## 运行边界
 

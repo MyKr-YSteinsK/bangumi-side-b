@@ -5077,7 +5077,7 @@ def test_service_worker_controlled_online_archive_keeps_same_origin_behavior(
     page.goto(f"{pwa_server}/archive/index.html?year=2026")
     page.wait_for_function(
         "document.querySelector('[data-results-summary]')"
-        "?.textContent.includes('appearance')"
+        "?.textContent.includes('条播出记录')"
     )
     page.locator('[data-subject-id="101"] [data-open-subject]').first.click()
     assert page.locator("[data-detail-panel]").is_visible()

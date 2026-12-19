@@ -2370,96 +2370,132 @@
     if (appStatus.textContent !== appUpdateStatus) appStatus.textContent = appUpdateStatus;
   }
 
-  async function renderQuarterOfflineControl() {
-    const root = document.querySelector(
-      "[data-mobile-quarter-offline], [data-quarter-offline]",
-    );
+  function quarterMenuView(quarter, state, queue) {
+    const pending = queue.labels.includes(quarter)
+      && !queue.succeeded.includes(quarter) && !queue.failed.includes(quarter);
+    const current = queue.current === quarter;
+    const phase = {
+      downloading: current ? "下载中" : "已排队",
+      paused: "已暂停",
+      "waiting-network": "等待网络",
+      "waiting-service-worker": "等待服务就绪",
+    }[queue.state];
+    if (pending && phase) {
+      const percent = current ? progressPercent(quarter, queue.progress) : null;
+      return {
+        message: percent === null ? phase : `${phase} · ${percent}%`,
+        link: "查看下载任务",
+      };
+    }
+
+    const { status } = quarterView(state);
+    const offline = !navigator.onLine && status !== "COMPLETE";
+    return {
+      message: statusLabel(status) + (offline ? " · 需联网" : ""),
+      action: status,
+      disabled: offline,
+      link: ["INCOMPLETE", "UPDATE_AVAILABLE", "UPDATE_INCOMPLETE"].includes(status)
+        ? "管理离线数据" : null,
+    };
+  }
+
+  function bindQuarterOfflineControl() {
+    const root = document.querySelector("[data-mobile-quarter-offline], [data-quarter-offline]");
     if (!root) return;
-    const status = root.querySelector(
-      "[data-mobile-quarter-offline-status], [data-quarter-offline-status]",
-    );
-    const actions = root.querySelector(
-      "[data-mobile-quarter-offline-actions], [data-quarter-offline-actions]",
-    );
+    const status = root.querySelector("[data-mobile-quarter-offline-status], [data-quarter-offline-status]");
+    const actions = root.querySelector("[data-mobile-quarter-offline-actions], [data-quarter-offline-actions]");
     const quarter = root.dataset.quarter;
-    if (!supported()) {
-      status.textContent = "当前浏览器不支持离线下载；在线浏览仍可正常使用。";
-      actions.replaceChildren();
-      const link = document.createElement("a");
-      link.href = "../settings/index.html";
-      link.textContent = "离线能力不可用 · 打开 Settings";
-      actions.append(link);
-      return;
-    }
-    if (capabilityState === "registration-failed") {
-      status.textContent = "Service Worker 注册失败；在线浏览仍可正常使用。";
-      actions.replaceChildren();
-      const link = document.createElement("a");
-      link.href = "../settings/index.html";
-      link.textContent = "离线能力不可用 · 打开 Settings";
-      actions.append(link);
-      return;
-    }
-    if (capabilityState !== "ready") {
-      status.textContent = "正在准备离线下载能力…";
-      actions.replaceChildren();
-      return;
-    }
-    const [state, queue] = await Promise.all([
-      getQuarterState(quarter),
-      currentQueue(),
-    ]);
-    const view = quarterView(state);
-    const progress = queue.current === quarter ? queue.progress : null;
-    if (progress) {
-      const total = progress.total_bytes || progress.total_resources;
-      const completed = progress.total_bytes
-        ? progress.verified_bytes
-        : progress.verified_resources;
-      const percent = total ? Math.floor((completed / total) * 100) : 0;
-      status.textContent = `${statusLabel(view.status)} · ${percent}%`;
-    } else {
-      status.textContent = statusLabel(view.status);
-    }
-    actions.replaceChildren();
-    if (queue.current === quarter && ["downloading", "waiting-network"].includes(queue.state)) {
-      const link = document.createElement("a");
-      link.href = "../settings/index.html";
-      link.textContent = queue.state === "waiting-network" ? "等待网络 · 打开 Settings" : "查看下载队列";
-      actions.append(link);
-      return;
-    }
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `button${view.status === "NONE" ? " button--ink" : ""}`;
-    button.textContent = view.status === "NONE"
-      ? "下载当前季度供离线使用"
-      : ["INCOMPLETE", "UPDATE_INCOMPLETE"].includes(view.status)
-        ? "继续离线下载"
-        : view.status === "UPDATE_AVAILABLE"
-          ? "更新离线资料"
-          : "移除离线缓存";
-    button.disabled = !navigator.onLine && view.status !== "COMPLETE";
-    button.addEventListener("click", async () => {
+    const labels = {
+      NONE: "下载当前季度",
+      COMPLETE: "移除离线缓存",
+      INCOMPLETE: "继续离线下载",
+      UPDATE_AVAILABLE: "更新离线资料",
+      UPDATE_INCOMPLETE: "继续更新",
+    };
+    let version = 0;
+    let busy = false;
+
+    async function activate(action) {
+      if (busy) return;
+      const remove = action === "COMPLETE";
+      if (remove && !window.confirm(`移除 ${quarter} 的离线缓存？`)) return;
+      busy = true;
       try {
-        if (view.status === "COMPLETE") {
-          if (!window.confirm(`移除 ${quarter} 的离线缓存？`)) return;
-          await removeQuarter(quarter);
-        } else {
-          await enqueue([quarter]);
-        }
+        if (remove) await removeQuarter(quarter);
+        else await enqueue([quarter]);
       } catch (error) {
         window.alert(shortError(error));
+      } finally {
+        busy = false;
+        void refresh();
       }
-      renderQuarterOfflineControl();
-    });
-    actions.append(button);
-    if (["INCOMPLETE", "UPDATE_AVAILABLE", "UPDATE_INCOMPLETE"].includes(view.status)) {
-      const link = document.createElement("a");
-      link.href = "../settings/index.html";
-      link.textContent = "管理离线数据 · Settings";
-      actions.append(link);
     }
+
+    function show({ message, action, disabled = false, link }) {
+      if (status.textContent !== message) status.textContent = message;
+      // Never turn a focused or pressed download button into a remove button.
+      const previous = actions.querySelector("button");
+      const more = actions.querySelector("a");
+      if (previous && previous.dataset.action !== action) {
+        if (document.activeElement === previous) status.focus({ preventScroll: true });
+        previous.remove();
+      }
+      if (action) {
+        let button = actions.querySelector("button");
+        if (!button) {
+          button = document.createElement("button");
+          button.type = "button";
+          button.dataset.action = action;
+          button.textContent = labels[action];
+          if (action === "NONE") button.setAttribute("aria-label", "下载当前季度供离线使用");
+          if (status.id) button.setAttribute("aria-describedby", status.id);
+          button.addEventListener("click", () => activate(action));
+          actions.prepend(button);
+        }
+        if (disabled && document.activeElement === button) status.focus({ preventScroll: true });
+        if (button.disabled !== disabled) button.disabled = disabled;
+      }
+      if (link) {
+        const anchor = more || document.createElement("a");
+        if (anchor.textContent !== link) anchor.textContent = link;
+        if (!more) {
+          anchor.href = "../settings/index.html";
+          anchor.tabIndex = 0;
+          actions.append(anchor);
+        }
+      } else if (more) {
+        if (document.activeElement === more) status.focus({ preventScroll: true });
+        more.remove();
+      }
+    }
+
+    async function refresh() {
+      const request = ++version;
+      if (capabilityState !== "ready") {
+        const message = {
+          unsupported: "此浏览器不支持离线下载",
+          "registration-failed": "离线下载启动失败",
+          "upgrade-required": "刷新后可下载",
+        }[capabilityState];
+        show(message
+          ? { message, link: "查看离线设置" }
+          : { message: "准备中…" });
+        return;
+      }
+      let view;
+      try {
+        const [state, queue] = await Promise.all([getQuarterState(quarter), currentQueue()]);
+        view = quarterMenuView(quarter, state, queue);
+      } catch {
+        view = { message: "暂时无法读取", link: "查看离线设置" };
+      }
+      if (request === version) show(view);
+    }
+
+    subscribe(({ areas }) => {
+      if (areas.includes("quarter") || areas.includes("queue")) void refresh();
+    });
+    void refresh();
   }
 
   window.addEventListener("beforeinstallprompt", (event) => {
@@ -2559,6 +2595,5 @@
   bindUpdateNotice();
   renderUpdateNotice();
   initializeSettings();
-  subscribe(renderQuarterOfflineControl);
-  renderQuarterOfflineControl();
+  bindQuarterOfflineControl();
 })();

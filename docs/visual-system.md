@@ -44,6 +44,8 @@
 
 移动主导航使用按钮控制的 disclosure，导航链接保持原生 Tab 顺序。指针、Enter 或 Space 打开时不把焦点程序化移入菜单；Escape 或再次激活按钮关闭时，焦点回到触发器，若浏览器已将焦点留在触发器则不重复调用 `focus()`。点击菜单外关闭时保留用户点击目标的自然焦点。支持时优先使用原生 Popover，受限 fallback 也同步可见状态与 `aria-expanded`。
 
+菜单与选季、排序共用定位。面板跟随按钮、安全区和自身尺寸变化，触控区域至少 44px。手机竖屏的导航图标排在同一列，文字左对齐。短横屏将四个入口排成两行，当季状态与操作并排。用底色与勾号表示当前页。下载用季节强调色，移除使用 `--danger-ink` 和确认框，禁用保留灰色文字。字号较大、空间不够时可滚到最后一项。关闭后重新打开从第一项开始。键盘移出或点外部时，保留新目标的焦点。
+
 ## Select / Listbox
 
 站点不向用户展示原生 `<select>` 展开 UI。Archive、Quarter 和 Settings 使用共享的轻量 `window.BsbListbox`：按钮触发器关联 `role="listbox"`，选项使用 `role="option"` 与 selected 状态，支持 Arrow Up / Down、Home / End、Enter / Space、Escape、Tab、点击外部关闭和再次打开。选择后立即调用原有状态更新与 localStorage 逻辑，长选项在自身可滚动的浮层内显示，不撑宽页面。

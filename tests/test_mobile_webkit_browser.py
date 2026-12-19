@@ -69,11 +69,14 @@ def motion_page(motion_browser: Browser) -> Iterator[Page]:
         context.close()
 
 
-def phone_page(browser: Browser, width: int, height: int, scale: int) -> Page:
+def phone_page(
+    browser: Browser, width: int, height: int, scale: int,
+    *, allow_workers: bool = False,
+) -> Page:
     page = browser.new_page(
         viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
-        device_scale_factor=3, service_workers="block", reduced_motion="reduce",
-        color_scheme="dark" if scale == 200 else "light",
+        device_scale_factor=3, service_workers="allow" if allow_workers else "block",
+        reduced_motion="reduce", color_scheme="dark" if scale == 200 else "light",
     )
     page.set_default_timeout(8000)
     page.add_init_script("""

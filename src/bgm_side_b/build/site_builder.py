@@ -1523,14 +1523,46 @@ def _site_header(
     def current(section: str) -> str:
         return ' aria-current="page"' if code == section else ""
 
+    def menu_item(href: str, label: str, path: str, section: str = "") -> str:
+        active = current(section) if section else ""
+        return (
+            f'<a href="{html.escape(href, quote=True)}" tabindex="0"{active}>'
+            f'<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24">'
+            f'<path d="{path}"/></svg>{label}</a>'
+        )
+
+    menu_links = "".join((
+        menu_item(
+            archive_href, "档案",
+            "M3 4h5v16H3ZM8 4h5v16H8ZM15 5l4-1 3 15-4 1Z", "ARCHIVE",
+        ),
+        menu_item(
+            settings_href, "离线与设置",
+            "M3 7h4m6 0h8M3 17h9m6 0h3"
+            "M13 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+            "SETTINGS",
+        ),
+        menu_item(
+            settings_href + "#settings-changelog-title", "更新日志",
+            "M3 5v5h5M3.5 10a8.8 8.8 0 1 1 .5 6M12 7v5l3.5 2",
+        ),
+        menu_item(
+            settings_href + "#settings-app-title", "关于",
+            "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7.8v.2M11 11.5h1v5h1",
+        ),
+    ))
+
     offline = ""
     if quarter:
         offline = (
             f'<section class="mobile-menu__offline" data-mobile-quarter-offline '
             f'data-quarter="{html.escape(quarter, quote=True)}" '
-            'aria-label="季度离线状态"><p class="mobile-menu__offline-code">OFFLINE</p>'
-            '<p data-mobile-quarter-offline-status>正在读取离线状态…</p>'
-            '<div data-mobile-quarter-offline-actions></div></section>'
+            'aria-label="季度离线状态"><div class="mobile-menu__state">'
+            '<strong>本季离线</strong>'
+            '<p data-mobile-quarter-offline-status id="quarter-offline-status" '
+            'role="status" tabindex="-1">读取中…</p></div>'
+            '<div class="mobile-menu__actions" '
+            'data-mobile-quarter-offline-actions></div></section>'
         )
     return (
         '<header class="site-header"><div class="site-header__brand">'
@@ -1542,15 +1574,14 @@ def _site_header(
         f'<a href="{html.escape(archive_href, quote=True)}"{current("ARCHIVE")}>档案</a>'
         f'<a href="{html.escape(settings_href, quote=True)}"{current("SETTINGS")}>设置</a></nav>'
         '<button type="button" class="mobile-menu-toggle" data-mobile-menu-toggle '
-        'aria-expanded="false" aria-controls="mobile-menu" aria-label="菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 8h16M4 16h16"/></svg></button>'
+        'aria-expanded="false" aria-controls="mobile-menu" aria-label="菜单">'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round"><path d="M4 8h16"/>'
+        '<path d="M4 16h16"/></svg></button>'
         '<div class="mobile-menu" id="mobile-menu" data-mobile-menu '
         'data-menu-open="false" popover="auto">'
         '<nav class="mobile-menu__links" aria-label="次级导航">'
-        f'<a href="{html.escape(archive_href, quote=True)}">档案</a>'
-        f'<a href="{html.escape(settings_href, quote=True)}">离线与设置</a>'
-        f'<a href="{html.escape(settings_href + "#settings-changelog-title", quote=True)}">更新日志</a>'
-        f'<a href="{html.escape(settings_href + "#settings-app-title", quote=True)}">关于</a>'
-        f'</nav>{offline}</div></div></header>'
+        f'{menu_links}</nav>{offline}</div></div></header>'
     )
 
 

@@ -302,15 +302,16 @@
     };
   }
 
-  function anchorPopover(popover, anchor, close, { matchWidth = false, alignStart = false, onPlace } = {}) {
+  function anchorPopover(popover, anchor, close, {
+    matchWidth = false, alignStart = false, gap = 6, onPlace,
+  } = {}) {
     function place(event) {
       const rect = anchor.getBoundingClientRect();
       const bounds = safeViewport();
       if (rect.bottom <= bounds.top || rect.top >= bounds.bottom || !rect.width) {
         close(popover.contains(document.activeElement));
-        return;
+        return false;
       }
-      const gap = 6;
       const above = rect.top - gap - bounds.top;
       const below = bounds.bottom - gap - rect.bottom;
       const available = bounds.right - bounds.left;
@@ -327,18 +328,27 @@
       popover.style.left = `${Math.round(left)}px`;
       popover.style.top = `${Math.round(top)}px`;
       if (event?.type !== "scroll") onPlace?.();
+      return true;
     }
 
-    place();
-    if (popover.hidden) return;
-    // Font changes can reflow the toolbar without a viewport resize.
-    const observer = new ResizeObserver(place);
+    if (!place()) return;
+    // Text scaling can resize the panel without moving its anchor. Reposition
+    // outside the observer pass since placement also constrains panel height.
+    let pending = 0;
+    const observer = new ResizeObserver(() => {
+      if (!pending) pending = requestAnimationFrame(() => {
+        pending = 0;
+        place();
+      });
+    });
     observer.observe(anchor);
     observer.observe(anchor.parentElement);
+    observer.observe(popover);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, { passive: true });
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(pending);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place);
       for (const name of ["left", "top", "width", "max-height", "--popover-width"]) {
@@ -1557,38 +1567,16 @@
       menu.dataset.menuOpen = String(open);
       menuToggle.setAttribute("aria-expanded", String(open));
     };
+    let releaseMenuPosition = null;
     const clearMenuPosition = () => {
-      for (const property of [
-        "top",
-        "right",
-        "bottom",
-        "left",
-        "width",
-        "max-width",
-        "max-height",
-      ]) {
-        menu.style.removeProperty(property);
-      }
+      releaseMenuPosition?.();
+      releaseMenuPosition = null;
     };
     const positionMenu = () => {
-      if (!isOpen()) return;
-      const anchor = menuToggle.getBoundingClientRect();
-      const bounds = window.BsbArchive.safeViewport();
-      if (!anchor.width || anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) {
-        closeMenu();
-        return;
-      }
-      const gap = 8;
-      const width = bounds.right - bounds.left;
-      const below = bounds.bottom - anchor.bottom - gap;
-      const above = anchor.top - gap - bounds.top;
-      const down = below >= above;
-      menu.style.maxWidth = `${width}px`;
-      menu.style.maxHeight = `${Math.max(0, down ? below : above)}px`;
-      const rect = menu.getBoundingClientRect();
-      const left = Math.max(bounds.left, Math.min(anchor.right, bounds.right) - rect.width);
-      menu.style.left = `${Math.round(left)}px`;
-      menu.style.top = `${Math.round(down ? anchor.bottom + gap : anchor.top - gap - rect.height)}px`;
+      if (!isOpen() || releaseMenuPosition) return;
+      releaseMenuPosition = window.BsbArchive.anchorPopover(
+        menu, menuToggle, () => closeMenu(), { gap: 8 },
+      );
     };
     const closeCompetingSurfaces = () => {
       document.dispatchEvent(new Event("bsb-mobile-menu-open"));
@@ -1617,24 +1605,17 @@
         } catch {
           useNativePopover = false;
           menu.dataset.menuMode = "fallback";
-          setOpenState(true);
         }
-      } else {
-        setOpenState(true);
       }
       setOpenState(true);
       positionMenu();
-      requestAnimationFrame(positionMenu);
+      menu.scrollTop = 0;
     };
     menu.addEventListener("toggle", (event) => {
       const open = useNativePopover ? isOpen() : event.newState === "open";
       setOpenState(open);
-      if (open) {
-        positionMenu();
-        requestAnimationFrame(positionMenu);
-      } else {
-        clearMenuPosition();
-      }
+      if (open) positionMenu();
+      else clearMenuPosition();
     });
     document.addEventListener("pointerdown", (event) => {
       pointerToggleShouldClose = event.isPrimary
@@ -1650,21 +1631,22 @@
       else openMenu();
     });
     menu.addEventListener("click", (event) => {
-      if (event.target instanceof HTMLAnchorElement) closeMenu();
+      if (event.target.closest("a[href]")) closeMenu();
     });
-    document.addEventListener("pointerdown", (event) => {
-      if (isOpen() && !menu.contains(event.target) && event.target !== menuToggle) {
+    const dismissMenu = (event) => {
+      if (isOpen() && !menu.contains(event.target) && !menuToggle.contains(event.target)) {
         closeMenu();
       }
-    });
+    };
+    document.addEventListener("pointerdown", dismissMenu);
+    document.addEventListener("focusin", dismissMenu);
+    window.addEventListener("pagehide", () => closeMenu());
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && isOpen()) {
         event.preventDefault();
         closeMenu(true);
       }
     });
-    window.addEventListener("resize", positionMenu, { passive: true });
-    window.addEventListener("scroll", positionMenu, { passive: true });
   }
 
   const quarterToggle = document.querySelector("[data-quarter-selector]");

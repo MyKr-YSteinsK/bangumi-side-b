@@ -56,7 +56,9 @@
 
 站点不向用户展示原生 `<select>` 展开 UI。Archive、Quarter 和 Settings 使用共享的轻量 `window.BsbListbox`：按钮触发器关联 `role="listbox"`，选项使用 `role="option"` 与 selected 状态，支持 Arrow Up / Down、Home / End、Enter / Space、Escape、Tab、点击外部关闭和再次打开。选择后立即调用原有状态更新与 localStorage 逻辑，长选项在自身可滚动的浮层内显示，不撑宽页面。
 
-Listbox 在桌面锚定触发器，在接近视口边缘时保持可见；移动端触发器和选项至少使用 `--control-height-touch`。它是原生 JavaScript 小型基础层，不引入组件框架或第三方定位依赖。
+菜单锚定触发器。触发器和选项至少高 44px。让键盘焦点留在触发器，展开时用 `aria-activedescendant` 标明当前项，方向键和首尾跳转只滚动选项列表。外部获得焦点时收起菜单。标签只关联触发器，避免 WebKit 将点选项解释成再次点标签。
+
+批量下载按可用宽度排列范围与年份。短横屏优先并排放置预览和提交，放大文字时允许字段整组换行。预览显示季数和从新到旧的首尾。任务行变高时，提交回执尽量留在刚才按下的位置。用户已离开时不抢回滚动位置。
 
 ## 排版与网格
 

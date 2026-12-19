@@ -1056,7 +1056,7 @@ def _settings_html(
         '<p class="loading-state">正在读取季度状态…</p></div></div></section>'
         '<div class="settings-tools">'
         '<section class="settings-section" aria-labelledby="settings-selector-title">'
-        '<header><h2 id="settings-selector-title">批量下载</h2></header>'
+        '<header><h2 id="settings-selector-title" tabindex="-1">批量下载</h2></header>'
         '<div data-settings-selector><p class="loading-state">正在读取可用季度…</p></div></section>'
         '<section class="settings-section" aria-labelledby="settings-storage-title">'
         '<header><h2 id="settings-storage-title">存储与应用</h2></header>'

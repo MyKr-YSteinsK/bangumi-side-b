@@ -2292,6 +2292,103 @@
     });
   }
 
+  const batchOptions = [
+    { value: "current", label: "当前季度" },
+    { value: "year", label: "指定年份" },
+    { value: "range", label: "年份范围" },
+    { value: "all", label: "全部季度" },
+  ];
+  let previewKey = "";
+  let selectionNote = "";
+  let batchRequest = null;
+
+  function buildSelector(container, availableYears) {
+    container.innerHTML = `<div class="queue-selector">
+      <div class="queue-fields">
+        <div class="queue-field"><label>范围</label><div data-queue-kind></div></div>
+        <div class="queue-field" data-queue-year><label>年份</label><div data-queue-year-value></div></div>
+        <div class="queue-range" data-queue-range>
+          <div class="queue-field"><label>起始年份</label><div data-queue-from></div></div>
+          <div class="queue-field"><label>结束年份</label><div data-queue-to></div></div>
+        </div>
+      </div>
+      <div class="queue-preview" role="status" id="batch-preview">
+        <strong></strong> <span class="sr-only">从新到旧</span><span data-batch-period></span>
+      </div>
+      <div class="queue-submit">
+        <a href="#settings-queue-title" class="button button--ink" data-batch-receipt hidden>
+          <span></span> <span>查看任务</span>
+        </a>
+        <button type="button" class="button button--ink" data-start-queue aria-describedby="batch-preview"></button>
+      </div>
+      <p class="settings-note" data-batch-status role="status" hidden></p>
+    </div>`;
+    const yearOptions = availableYears.map(value => ({ value, label: value }));
+    container.controls = ["kind", "year", "from", "to"].map(key => {
+      const field = key === "year" ? "year-value" : key;
+      const node = container.querySelector(`[data-queue-${field}]`);
+      const label = node.previousElementSibling;
+      const control = window.BsbListbox.create(node, {
+        label: label.textContent, options: key === "kind" ? batchOptions : yearOptions,
+        value: settingsSelection[key],
+        observe: [container.closest("[data-pwa-settings]")],
+        onChange(value) {
+          settingsSelection[key] = value;
+          selectionNote = "";
+          previewKey = "";
+          if (!batchRequest?.pending) batchRequest = null;
+          renderQueueSelector(container);
+        },
+      });
+      // WebKit can activate the trigger again when an option inside its
+      // label is removed. Associate just the trigger with the visible label.
+      label.htmlFor = control.trigger.id;
+      return control;
+    });
+    container.querySelector("[data-start-queue]").onclick = event => {
+      if (event.currentTarget.getAttribute("aria-disabled") !== "true") submitBatch(container);
+    };
+  }
+
+  function followBatchResult(container) {
+    const button = container.querySelector("[data-start-queue]");
+    const receipt = container.querySelector("[data-batch-receipt]");
+    const hint = container.querySelector("[data-batch-status]");
+    const start = button.getBoundingClientRect();
+    const center = start.top + start.height / 2;
+    window.BsbArchive.keepSettingsPosition(button, () => {
+      const bounds = window.BsbArchive.safeViewport();
+      const rect = (receipt.hidden ? button : receipt).getBoundingClientRect();
+      const bottom = hint.hidden ? rect.bottom : hint.getBoundingClientRect().bottom;
+      const available = bounds.bottom - 8 - (bottom - rect.top);
+      return rect.top - Math.max(bounds.top + 8, Math.min(center - rect.height / 2, available));
+    }, distance => scrollBy({ top: distance, behavior: "instant" }));
+  }
+
+  async function submitBatch(container) {
+    if (batchRequest?.pending || indexStatus !== "ready"
+        || !navigator.onLine || capabilityState !== "ready") return;
+    const labels = selectedQueueLabels();
+    // The index can finish refreshing between the last paint and this tap.
+    if (!labels.length || previewKey !== labels.join()) {
+      renderQueueSelector(container);
+      return;
+    }
+    followBatchResult(container);
+    const request = { key: previewKey, pending: true, error: "" };
+    batchRequest = request;
+    selectionNote = "";
+    renderQueueSelector(container);
+    try {
+      await enqueue(labels);
+    } catch (error) {
+      request.error = shortError(error);
+    } finally {
+      request.pending = false;
+      renderSettings(["selector", "queue", "quarter"]);
+    }
+  }
+
   function renderQueueSelector(container) {
     const start = container.querySelector("[data-start-queue]");
     if (indexStatus === "loading" && start) {
@@ -2299,67 +2396,76 @@
       return;
     }
     const availableYears = indexStatus === "ready" ? years() : [];
-    if (!availableYears.length) {
-      for (const control of container.controls || []) control.destroy();
+    const signature = availableYears.join();
+    if (container.controls && container.dataset.years !== signature) {
+      if (container.contains(document.activeElement)) {
+        document.querySelector("#settings-selector-title").focus({ preventScroll: true });
+      }
+      for (const control of container.controls) control.destroy();
       container.controls = null;
+    }
+    if (!availableYears.length) {
       container.innerHTML = '<p class="settings-note">读取到可用季度后，可按年份或范围批量下载。</p>';
       return;
     }
-    for (const key of ["year", "from", "to"]) {
-      if (!availableYears.includes(settingsSelection[key])) {
-        settingsSelection[key] = key === "from" ? availableYears.at(-1) : availableYears[0];
+    if (!container.controls) {
+      const active = settingsSelection.kind === "range" ? ["from", "to"]
+        : settingsSelection.kind === "year" ? ["year"] : [];
+      if (active.some(key => !availableYears.includes(settingsSelection[key]))) {
+        settingsSelection.kind = "current";
+        selectionNote = "原年份已不在目录中。已切回当前季度，请核对后再加入。";
       }
-    }
-    const signature = availableYears.join(",");
-    if (!container.controls || container.dataset.years !== signature) {
-      for (const control of container.controls || []) control.destroy();
-      container.dataset.years = signature;
-      container.innerHTML = `<div class="queue-selector">
-        <label>范围<div data-queue-kind></div></label>
-        <label data-queue-year>年份<div data-queue-year-value></div></label>
-        <div class="queue-range" data-queue-range>
-          <label>从<div data-queue-from></div></label><label>到<div data-queue-to></div></label>
-        </div>
-        <p class="queue-preview"><strong></strong> 个季度 · 从新到旧</p>
-        <button type="button" class="button button--ink" data-start-queue>加入下载队列</button>
-      </div>`;
-      const yearOptions = availableYears.map(value => ({ value, label: value }));
-      const create = (key, label, options = yearOptions) => {
-        const field = key === "year" ? "year-value" : key;
-        const node = container.querySelector(`[data-queue-${field}]`);
-        node.setAttribute("aria-label", label);
-        return window.BsbListbox.create(node, {
-          label, options, value: settingsSelection[key],
-          onChange(value) {
-            settingsSelection[key] = value;
-            renderSettings(["selector"]);
-          },
-        });
-      };
-      container.controls = [
-        create("kind", "范围", [
-          { value: "current", label: "当前季度" },
-          { value: "year", label: "指定年份" },
-          { value: "range", label: "年份范围" },
-          { value: "all", label: "全部季度" },
-        ]),
-        create("year", "年份"), create("from", "起始年份"), create("to", "结束年份"),
-      ];
-      container.querySelector("[data-start-queue]").onclick = async () => {
-        if (indexStatus !== "ready" || !navigator.onLine || capabilityState !== "ready") return;
-        try {
-          await enqueue(selectedQueueLabels());
-        } catch (error) {
-          window.alert(shortError(error));
+      for (const key of ["year", "from", "to"]) {
+        if (!availableYears.includes(settingsSelection[key])) {
+          settingsSelection[key] = key === "from" ? availableYears.at(-1) : availableYears[0];
         }
-        renderSettings(["queue", "quarter"]);
-      };
+      }
+      container.dataset.years = signature;
+      buildSelector(container, availableYears);
     }
+    container.querySelector(".queue-fields").dataset.kind = settingsSelection.kind;
     container.querySelector("[data-queue-year]").hidden = settingsSelection.kind !== "year";
     container.querySelector("[data-queue-range]").hidden = settingsSelection.kind !== "range";
-    const count = selectedQueueLabels().length;
-    container.querySelector(".queue-preview strong").textContent = count;
-    container.querySelector("[data-start-queue]").disabled = !count || !navigator.onLine || capabilityState !== "ready";
+
+    updateBatchPreview(container, selectedQueueLabels());
+  }
+
+  function updateBatchPreview(container, labels) {
+    const key = labels.join();
+    if (previewKey && previewKey !== key) {
+      selectionNote ||= "目录已更新，请核对所选季度。";
+      if (!batchRequest?.pending) batchRequest = null;
+    }
+    previewKey = key;
+    const season = window.BsbArchive.seasonLabel;
+    const period = labels.length > 1
+      ? `${season(labels[0])} → ${season(labels.at(-1))}`
+      : season(labels[0]);
+    const setLabel = (node, text) => {
+      if (node.textContent !== text) node.textContent = text;
+    };
+    setLabel(container.querySelector(".queue-preview strong"), `${labels.length} 个季度`);
+    setLabel(container.querySelector("[data-batch-period]"), period);
+    container.querySelector(".queue-preview .sr-only").hidden = labels.length < 2;
+
+    const button = container.querySelector("[data-start-queue]");
+    const receipt = container.querySelector("[data-batch-receipt]");
+    const hint = container.querySelector("[data-batch-status]");
+    const submitted = batchRequest?.key === key && !batchRequest.pending && !batchRequest.error;
+    const message = batchRequest?.key === key && batchRequest.error
+      ? `未能加入队列，${batchRequest.error}` : selectionNote;
+    hint.hidden = !message;
+    setLabel(hint, message);
+    const announce = submitted && receipt.hidden;
+    receipt.hidden = !submitted;
+    if (announce) {
+      setLabel(receipt.firstElementChild, `已提交 ${labels.length} 个季度`);
+      if (document.activeElement === button) receipt.focus({ preventScroll: true });
+    }
+    button.classList.toggle("button--ink", !submitted);
+    setLabel(button, batchRequest?.pending ? "正在加入…" : submitted ? "再次加入" : "加入下载队列");
+    button.disabled = !labels.length || !navigator.onLine || capabilityState !== "ready";
+    button.setAttribute("aria-disabled", String(button.disabled || Boolean(batchRequest?.pending)));
   }
 
   function progressPercent(quarter, progress) {

@@ -498,6 +498,28 @@ def _assert_no_root_motion_or_black_overlay(page: Page) -> None:
     }
 
 
+def test_mobile_menu_keeps_clearance_throughout_entry(
+    motion_page: Page,
+    site_server: str,
+) -> None:
+    _open_quarter(motion_page, site_server)
+    # Click and sample in one task. A later automation call can already miss
+    # frame zero, where the menu is closest to its trigger.
+    gaps = motion_page.locator("[data-mobile-menu-toggle]").evaluate("""trigger => {
+      trigger.click();
+      const menu = document.querySelector("[data-mobile-menu]");
+      const animation = menu.getAnimations()
+        .find(a => a.animationName === "browse-popover-in");
+      animation.pause();
+      return [0, .25, .5, .75, 1].map(fraction => {
+        animation.currentTime = fraction * animation.effect.getTiming().duration;
+        return menu.getBoundingClientRect().top
+          - trigger.getBoundingClientRect().bottom;
+      });
+    }""")
+    assert all(4 <= gap <= 14 for gap in gaps), gaps
+
+
 def test_mobile_menu_is_anchored_without_fullscreen_overlay(
     motion_page: Page,
     site_server: str,

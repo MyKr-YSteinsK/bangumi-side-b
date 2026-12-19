@@ -302,6 +302,46 @@
     };
   }
 
+  // A late settings section can push an anchor out of sight. Follow only
+  // the current action, never an intentional scroll or a later interaction.
+  let stopFollowing = null;
+
+  function keepSettingsPosition(anchor, offset, move) {
+    stopFollowing?.();
+    const fragment = location.hash;
+    const listeners = new AbortController();
+    const documentTop = () => anchor.getBoundingClientRect().top + scrollY;
+    let alignedY, alignedTop;
+    const observer = new ResizeObserver(() => {
+      if (!anchor.isConnected || location.hash !== fragment) return stop();
+      const distance = offset();
+      if (Math.abs(distance) > 1) move(distance);
+      alignedY = scrollY;
+      alignedTop = documentTop();
+    });
+    function stop() {
+      observer.disconnect();
+      listeners.abort();
+      stopFollowing = null;
+    }
+    stopFollowing = stop;
+    const options = { passive: true, signal: listeners.signal };
+    for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "pagehide"]) {
+      window.addEventListener(event, stop, options);
+    }
+    window.addEventListener("hashchange", () => {
+      if (location.hash !== fragment) stop();
+    }, options);
+    window.addEventListener("scroll", () => {
+      // Scroll anchoring can fire before ResizeObserver. If the anchor also
+      // moved in the document, allow the upcoming layout pass to finish.
+      if (alignedY !== undefined && scrollY !== alignedY
+          && Math.abs(documentTop() - alignedTop) <= 1 && Math.abs(offset()) > 1) stop();
+    }, options);
+    observer.observe(anchor);
+    observer.observe(anchor.closest("[data-pwa-settings]"));
+  }
+
   function anchorPopover(popover, anchor, close, {
     matchWidth = false, alignStart = false, gap = 6, onPlace, observe = [],
   } = {}) {
@@ -1254,6 +1294,7 @@
     browseCoverPath,
     bindBrowseCover,
     anchorPopover,
+    keepSettingsPosition,
     safeViewport,
     releaseBrowsePrepaint,
     prefersReducedMotion,
@@ -1356,32 +1397,11 @@
     if (fragment !== "#settings-app-title" && fragment !== "#settings-changelog-title") return;
     const heading = settings.querySelector(fragment);
     if (!heading) return;
-    const listeners = new AbortController();
-    let alignedY;
-    const observer = new ResizeObserver(() => {
-      if (location.hash !== fragment) return stop();
-      if (Math.abs(offset()) > 1) heading.scrollIntoView({ block: "start", behavior: "instant" });
-      alignedY = scrollY;
-    });
-    function offset() {
-      return heading.getBoundingClientRect().top - parseFloat(getComputedStyle(heading).scrollMarginTop);
-    }
-    function stop() {
-      observer.disconnect();
-      listeners.abort();
-    }
-    const options = { passive: true, signal: listeners.signal };
-    for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "pagehide"]) {
-      window.addEventListener(event, stop, options);
-    }
-    window.addEventListener("hashchange", () => {
-      if (location.hash !== fragment) stop();
-    }, options);
-    window.addEventListener("scroll", () => {
-      // Ignore native anchoring that already kept the heading aligned.
-      if (alignedY !== undefined && scrollY !== alignedY && Math.abs(offset()) > 1) stop();
-    }, options);
-    observer.observe(settings);
+    window.BsbArchive.keepSettingsPosition(
+      heading,
+      () => heading.getBoundingClientRect().top - parseFloat(getComputedStyle(heading).scrollMarginTop),
+      () => heading.scrollIntoView({ block: "start", behavior: "instant" }),
+    );
   }
 
   // Back, forward and reload restore a reading position, even with a hash.
@@ -1438,8 +1458,10 @@
 
     let current = String(config.value ?? options.find((option) => !option.disabled)?.value ?? "");
     let activeIndex = Math.max(0, options.findIndex((option) => option.value === current));
-    const onPointerDown = (event) => {
-      if (!root.contains(event.target)) close();
+    const dismissOutside = (event) => {
+      if (listbox.hidden || root.contains(event.target) || event.target.control === trigger) return;
+      if (event.type === "focusin" && event.target.contains(trigger)) return;
+      close();
     };
 
     const enabledIndex = (start, direction) => {
@@ -1467,9 +1489,16 @@
         node.classList.toggle("is-active", index === activeIndex);
       });
       const active = optionNodes[activeIndex];
-      if (active && !options[activeIndex]?.disabled) {
+      if (!listbox.hidden && active && !options[activeIndex]?.disabled) {
         trigger.setAttribute("aria-activedescendant", active.id);
-        if (!listbox.hidden) active.scrollIntoView({ block: "nearest" });
+        // A long list can move above its trigger when the viewport changes.
+        // Keep only the list scrolled to its active option.
+        const top = active.offsetTop;
+        const bottom = top + active.offsetHeight;
+        if (top < listbox.scrollTop) listbox.scrollTop = top;
+        else if (bottom > listbox.scrollTop + listbox.clientHeight) {
+          listbox.scrollTop = bottom - listbox.clientHeight;
+        }
       } else {
         trigger.removeAttribute("aria-activedescendant");
       }
@@ -1482,6 +1511,7 @@
         const node = document.createElement("button");
         node.type = "button";
         node.className = "select-option";
+        node.tabIndex = -1;
         node.id = `${listboxId}-option-${index}`;
         node.setAttribute("role", "option");
         node.setAttribute("aria-selected", String(option.value === current));
@@ -1510,21 +1540,22 @@
       releasePosition = null;
       listbox.hidden = true;
       trigger.setAttribute("aria-expanded", "false");
-      if (restoreFocus) trigger.focus();
+      trigger.removeAttribute("aria-activedescendant");
+      if (restoreFocus) trigger.focus({ preventScroll: true });
     }
 
     function open() {
       if (!options.length) return;
       normalizeActiveIndex();
       if (!listbox.hidden) return;
+      trigger.focus({ preventScroll: true });
       listbox.hidden = false;
       trigger.setAttribute("aria-expanded", "true");
       document.addEventListener("keydown", escape);
-      releasePosition = window.BsbArchive.anchorPopover(
-        listbox, trigger, () => close(), { matchWidth: true },
-      );
       activeIndex = Math.max(0, options.findIndex((option) => option.value === current));
-      syncActive();
+      releasePosition = window.BsbArchive.anchorPopover(listbox, trigger, () => close(), {
+        matchWidth: true, onPlace: syncActive, observe: config.observe,
+      });
     }
 
     function select(value) {
@@ -1570,7 +1601,8 @@
         close();
       }
     });
-    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside);
     render();
 
     return {
@@ -1594,7 +1626,8 @@
       close,
       destroy() {
         close();
-        document.removeEventListener("pointerdown", onPointerDown);
+        document.removeEventListener("pointerdown", dismissOutside, true);
+        document.removeEventListener("focusin", dismissOutside);
       },
     };
   }

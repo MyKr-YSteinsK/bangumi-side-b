@@ -128,6 +128,16 @@ progress notification updates the queue without scanning saved manifests.
 Separate quarter notifications reconcile the saved rows. A late index may
 insert rows without replacing an unchanged open button or link.
 
+Bulk download previews the count and endpoints of the ordered, deduplicated
+public labels. The current quarter uses the catalog's latest valid member or
+the newest available quarter. Year limits are inclusive in either order.
+Keep valid choices through a refresh. If an active year disappears, fall back
+to the current quarter with a visible notice. Recheck the entire label list
+on submit, including any change between a catalog response and the next
+paint. A stale preview must never enqueue a different list. Only one batch
+request can be in flight. Its receipt links to the queue and reports submission.
+The queue and saved manifests remain authoritative for actual completion.
+
 At most one saved quarter's actions are open. They stay within the safe
 viewport as layout changes. Tab follows the links and buttons in order.
 Escape returns focus to the trigger. An outside tap or a new focus target

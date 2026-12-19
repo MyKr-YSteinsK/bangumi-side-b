@@ -52,6 +52,10 @@ def test_paused_and_failed_quarters_have_separate_progress(
     task = tab.locator("[data-queue-progress]")
     expect(task).to_contain_text("80%")
     expect(task).to_contain_text("2026-04")
+    running = tab.locator('[data-offline-quarter="2026-04"]')
+    other = tab.locator('[data-offline-quarter="2026-07"]')
+    expect(running).to_contain_text("已暂停 · 80%")
+    expect(other.locator("[data-task-link]")).to_have_count(0)
     failure = tab.locator(".queue-failure")
     expect(failure).to_be_visible()
     assert "80%" not in failure.inner_text()
@@ -70,6 +74,8 @@ def test_paused_and_failed_quarters_have_separate_progress(
       bus.close();
     }""")
     expect(task).to_contain_text("90%")
+    expect(running).to_contain_text("已暂停 · 90%")
+    assert "90%" not in other.inner_text()
     assert details.evaluate("el => el.open")
     expect(details.locator("summary")).to_be_focused()
     assert "90%" not in failure.inner_text()
@@ -148,6 +154,20 @@ def test_settings_queue_and_local_actions_precede_long_archive(
     expect(menu).to_be_focused()
     assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
+    # Removal in another tab folds this earlier row away again. Do not
+    # leave focus in the hidden controls or on another quarter's actions.
+    tab.evaluate("""async () => {
+      const cache = await caches.open("bsb-meta-v2");
+      const url = new URL("../__bsb_meta__/quarters/2015-01.json", location.href);
+      await cache.delete(new Request(url));
+      const bus = new BroadcastChannel("bsb-pwa-state-v2");
+      bus.postMessage({type:"state-changed", areas:["quarter"]});
+      bus.close();
+    }""")
+    expect(saved).to_be_hidden()
+    expect(toggle).to_contain_text("43")
+    expect(toggle).to_be_focused()
+
 
 @pytest.mark.parametrize(
     ("state", "label"),
@@ -180,3 +200,69 @@ def test_queue_state_never_borrows_unrelated_progress(
     assert "%" not in task.inner_text()
     assert not tab.locator(".queue-failure").count()
     assert not task.locator("progress").count()
+    row = tab.locator('[data-offline-quarter="2026-04"]')
+    pending = state in ("waiting-network", "downloading")
+    expect(row.locator("[data-task-link]")).to_have_count(int(pending))
+    if pending:
+        phase = "等待网络" if state == "waiting-network" else "下载中"
+        expect(row).to_contain_text(phase)
+    assert "%" not in row.inner_text()
+
+
+def test_progress_does_not_rescan_library_and_queue_errors_clear_stale_percent(
+    tab: Page, site_server: str,
+) -> None:
+    tab.add_init_script(
+        "const mode='normal';"
+        + SEED
+        + """
+        const queue = entries.get("/__bsb_meta__/queue.json");
+        Object.assign(queue, {state:"downloading", failed:[], errors:[]});
+        const read = Cache.prototype.match;
+        Cache.prototype.match = async function(request, ...opts) {
+          if (window.broken && request.url.endsWith("/queue.json"))
+            throw Error("temporary failure");
+          return read.call(this, request, ...opts);
+        };
+        window.progress = () => {
+          queue.state = "paused";
+          const bus = new BroadcastChannel('bsb-pwa-state-v2');
+          bus.postMessage({type:"state-changed", name:"progress/2026-04.json",
+            areas:["quarter", "queue"]});
+          bus.close();
+        };
+        """
+    )
+    tab.goto(f"{site_server}/settings/index.html")
+    running = tab.locator('[data-offline-quarter="2026-04"]')
+    queued = tab.locator('[data-offline-quarter="2026-07"]')
+    expect(running).to_contain_text("下载中 · 80%")
+    expect(queued).to_contain_text("已排队")
+    expect(tab.locator("[data-start-queue]")).to_be_visible()
+    action = queued.locator("[data-task-link]")
+    action.focus()
+    tab.evaluate("""() => {
+      const keys = Cache.prototype.keys;
+      window.scans = 0;
+      Cache.prototype.keys = function(...args) {
+        window.scans++;
+        return keys.apply(this,args);
+      };
+      tick();
+      progress();
+    }""")
+    expect(running).to_contain_text("已暂停 · 90%")
+    assert tab.evaluate("window.scans") == 0
+    expect(action).to_be_focused()
+    assert "%" not in queued.inner_text()
+    tab.evaluate("window.broken = true; progress()")
+    retry = tab.locator("[data-settings-queue] [data-settings-retry]")
+    expect(retry).to_be_visible()
+    expect(running).to_contain_text("任务状态待确认")
+    expect(running.locator("button")).to_have_count(0)
+    assert "%" not in running.inner_text()
+    tab.evaluate("window.broken = false")
+    retry.tap()
+    expect(running).to_contain_text("已暂停 · 90%")
+    expect(queued).to_contain_text("已暂停")
+    assert "%" not in queued.inner_text()

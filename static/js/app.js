@@ -303,7 +303,7 @@
   }
 
   function anchorPopover(popover, anchor, close, {
-    matchWidth = false, alignStart = false, gap = 6, onPlace,
+    matchWidth = false, alignStart = false, gap = 6, onPlace, observe = [],
   } = {}) {
     function place(event) {
       const rect = anchor.getBoundingClientRect();
@@ -341,9 +341,9 @@
         place();
       });
     });
-    observer.observe(anchor);
-    observer.observe(anchor.parentElement);
-    observer.observe(popover);
+    for (const element of [anchor, anchor.parentElement, popover, ...observe]) {
+      observer.observe(element);
+    }
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, { passive: true });
     return () => {

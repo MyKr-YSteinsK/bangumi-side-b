@@ -1040,16 +1040,19 @@ def _settings_html(
         + _theme_choice("dark", "深色", "M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z")
         + '</div></section><div class="settings-sections">'
         '<section class="settings-section" aria-labelledby="settings-queue-title">'
-        '<header><h2 id="settings-queue-title">下载任务</h2></header>'
+        '<header><h2 id="settings-queue-title" tabindex="-1">下载任务</h2></header>'
         '<div data-settings-queue><p class="loading-state">正在读取任务…</p></div></section>'
         '<div class="settings-columns">'
         '<section class="settings-section" aria-labelledby="settings-offline-title">'
-        '<header><h2 id="settings-offline-title">离线季度</h2></header>'
+        '<header class="offline-library"><h2 id="settings-offline-title" tabindex="-1">离线季度</h2>'
+        '<button type="button" data-more-quarters hidden aria-expanded="false" '
+        'aria-controls="settings-quarters"></button></header>'
         '<div class="settings-offline-content">'
+        f'{_offline_season_symbols()}'
         '<div class="settings-feedback" data-settings-index hidden>'
         '<span role="status" tabindex="-1"></span>'
         '<button type="button" class="button" data-index-retry hidden>重新加载</button></div>'
-        '<div data-settings-quarters>'
+        '<div id="settings-quarters" data-settings-quarters>'
         '<p class="loading-state">正在读取季度状态…</p></div></div></section>'
         '<div class="settings-tools">'
         '<section class="settings-section" aria-labelledby="settings-selector-title">'
@@ -1168,6 +1171,17 @@ _SEASON_MARKS = {
     ),
     "10": "M20 3C16 7 2 3 5 18c16 4 16-10 15-15ZM3 21l12-12M10 14h5",
 }
+
+
+def _offline_season_symbols() -> str:
+    marks = "".join(
+        f'<symbol id="season-{month}" viewBox="0 0 24 24"><path d="{path}"/></symbol>'
+        for month, path in _SEASON_MARKS.items()
+    )
+    return (
+        '<svg class="season-symbols" aria-hidden="true" width="0" height="0">'
+        f'{marks}</svg>'
+    )
 
 
 def _quarter_slot(label: str, *, current: str, available: bool) -> str:

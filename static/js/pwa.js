@@ -1265,9 +1265,11 @@
 
   stateChannel?.addEventListener("message", async (event) => {
     if (event.data?.type !== "state-changed") return;
-    notify({ areas: event.data.areas, reason: "cross-tab" }, false);
-    const queue = await readQueue();
-    if (["downloading", "waiting-network"].includes(queue.state)) runQueue();
+    notify({ areas: event.data.areas, name: event.data.name, reason: "cross-tab" }, false);
+    // A transient cache read failure already reaches the settings retry UI.
+    // Never infer an empty queue or start work without a readable snapshot.
+    const queue = await readQueue().catch(() => null);
+    if (queue && ["downloading", "waiting-network"].includes(queue.state)) runQueue();
   });
 
   async function pauseQueue() {
@@ -1808,6 +1810,16 @@
       if (container) await render(container);
     } catch {
       if (settingsDirty.has(area) || !container || container.querySelector("[data-settings-retry]")) return;
+      if (area === "queue") {
+        queueReadFailed = true;
+        updateQuarterRows();
+      }
+      if (area === "quarter") {
+        savedQuarterStates = null;
+        leaveQuarterRows(container);
+        openQuarterMenu?.close();
+        document.querySelector("[data-more-quarters]").hidden = true;
+      }
       container.innerHTML = `<div class="settings-feedback">
         <span role="status">这部分资料暂时无法读取。</span>
         <button class="button" type="button" data-settings-retry>重新读取</button></div>`;
@@ -1995,12 +2007,178 @@
     return `移除 ${quarter} 的离线缓存？`;
   }
 
+  // A menu is bound to its original button. Moving focus elsewhere must not
+  // return it to the trigger, or replace it when a later index adds siblings.
+  let openQuarterMenu = null;
+
+  function toggleQuarterMenu(button) {
+    const same = openQuarterMenu?.button === button;
+    openQuarterMenu?.close(same);
+    if (same) return;
+    const menu = button.parentElement.querySelector("[data-quarter-menu]");
+    const events = new AbortController();
+    const options = { signal: events.signal };
+    let release;
+    const close = (restore = false) => {
+      events.abort();
+      release?.();
+      openQuarterMenu = null;
+      button.setAttribute("aria-expanded", "false");
+      if (menu.hasAttribute("popover") && menu.isConnected) menu.hidePopover();
+      menu.hidden = true;
+      if (restore && button.isConnected) button.focus({ preventScroll: true });
+    };
+    const outside = (event) => {
+      // WebKit can focus the nearest tabindex="-1" ancestor between a tap
+      // on a button and its click. Let the original control handle that click.
+      if (event.type === "focusin" && event.target.contains(button)) return;
+      if (!menu.contains(event.target) && !button.contains(event.target)) close();
+    };
+    document.addEventListener("pointerdown", outside, { ...options, capture: true });
+    document.addEventListener("click", outside, { ...options, capture: true });
+    document.addEventListener("focusin", outside, options);
+    document.addEventListener("bsb-mobile-menu-open", () => close(), options);
+    window.addEventListener("pagehide", () => close(), options);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close(true);
+      }
+    }, options);
+
+    openQuarterMenu = { button, close };
+    menu.hidden = false;
+    if (typeof menu.showPopover === "function" && typeof menu.hidePopover === "function") {
+      menu.setAttribute("popover", "manual");
+      try { menu.showPopover(); } catch { menu.removeAttribute("popover"); }
+    }
+    button.setAttribute("aria-expanded", "true");
+    menu.scrollTop = 0;
+    release = window.BsbArchive.anchorPopover(menu, button, close, {
+      observe: [button.closest(".offline-quarter-list"), button.closest("[data-pwa-settings]")],
+    });
+  }
+
+  function createQuarterRow(quarter) {
+    const row = document.createElement("article");
+    const month = quarter.slice(-2);
+    const start = Number(month);
+    row.className = "offline-quarter season-" + month;
+    row.dataset.offlineQuarter = quarter;
+    row.tabIndex = -1;
+    row.setAttribute("aria-labelledby", "season-title-" + quarter);
+    row.innerHTML = `
+      <a class="offline-quarter__info">
+        <svg aria-hidden="true" width="20" height="20"><use href="#season-${month}"/></svg>
+        <div class="offline-quarter__heading" id="season-title-${quarter}">
+          <strong>${window.BsbArchive.seasonLabel(quarter)}</strong>
+          <time datetime="${quarter}">${start}–${start + 2}月</time>
+        </div>
+        <div class="offline-quarter__state"><span data-quarter-state></span><span data-retained hidden></span></div>
+      </a>
+      <div class="offline-quarter__actions"></div>
+      <small role="status" hidden></small>`;
+    return row;
+  }
+
+  function quarterCommands(quarter, status, pending) {
+    const described = `aria-describedby="season-title-${quarter}"`;
+    if (pending) {
+      return `<a class="button" href="#settings-queue-title" data-task-link ${described}>查看任务</a>`;
+    }
+    if (status === "COMPLETE") {
+      return `<button type="button" class="button" data-quarter-action="…" aria-expanded="false"
+                aria-label="${quarter} 更多操作…" aria-controls="local-menu-${quarter}">…</button>
+        <div class="offline-quarter__menu" data-quarter-menu hidden id="local-menu-${quarter}"
+          role="group" aria-labelledby="season-title-${quarter}">
+          <a class="button" tabindex="0" href="../${quarter}/index.html">查看季度</a>
+          <button type="button" class="button" data-quarter-check>检查更新</button>
+          <button type="button" class="button" data-quarter-remove>移除离线资料</button>
+        </div>`;
+    }
+    const remove = status !== "NONE"
+      ? `<button type="button" class="button" data-quarter-remove ${described}>${removeLabel(status)}</button>`
+      : "";
+    return `<button type="button" class="button" data-quarter-action ${described}></button>${remove}`;
+  }
+
+  function leaveQuarterRows(container) {
+    if (container.contains(document.activeElement)) {
+      document.querySelector("#settings-offline-title").focus({ preventScroll: true });
+    }
+  }
+
+  let displayedQueue = null;
+  let pendingLabels = [];
+  let savedQuarterStates = null;
+  let queueReadFailed = false;
+
+  function updateQuarterRows() {
+    const list = document.querySelector(".offline-quarter-list");
+    if (!list) return;
+    const toggle = document.querySelector("[data-more-quarters]");
+    const expanded = list.hasAttribute("data-expanded");
+    let focusToggle = false;
+    let extra = 0;
+    for (const row of list.children) {
+      const { offlineQuarter: quarter, status } = row.dataset;
+      const task = taskLabel(quarter, displayedQueue);
+      const earlier = row.older && status === "NONE" && !task;
+      if (earlier) {
+        extra += 1;
+        if (!expanded && row.contains(document.activeElement)) focusToggle = true;
+      }
+      row.toggleAttribute("data-earlier", earlier);
+      const note = row.querySelector("[data-quarter-state]");
+      const text = task && queueReadFailed ? "任务状态待确认" : task || statusLabel(status);
+      if (note.textContent !== text) note.textContent = text;
+
+      const action = task ? "task" : status;
+      if (row.command !== action) {
+        const actions = row.querySelector(".offline-quarter__actions");
+        if (actions.contains(document.activeElement)) row.focus({ preventScroll: true });
+        if (openQuarterMenu && actions.contains(openQuarterMenu.button)) openQuarterMenu.close();
+        actions.innerHTML = quarterCommands(quarter, status, task);
+        row.command = action;
+        row.toggleAttribute("data-pending", Boolean(task));
+        quarterNotice(row, task ? "" : row.lastError);
+      }
+      const button = row.querySelector("[data-quarter-action]");
+      if (button && status !== "COMPLETE") {
+        const disabled = capabilityState !== "ready";
+        const label = disabled ? "离线不可用" : actionLabel(status);
+        if (button.dataset.quarterAction !== label) {
+          button.textContent = label;
+          button.dataset.quarterAction = label;
+        }
+        if (button.disabled !== disabled) button.disabled = disabled;
+      }
+    }
+    if (!extra) leaveQuarterRows(toggle);
+    toggle.hidden = !extra;
+    if (focusToggle) toggle.focus();
+    toggle.setAttribute("aria-expanded", String(expanded));
+    const label = expanded ? "收起早期" : `早期 ${extra} 季`;
+    if (toggle.textContent !== label) toggle.textContent = label;
+  }
+
   async function renderQuarterSettings(container) {
     const states = await listQuarterStates();
     if (settingsDirty.has("quarter")) return;
-    const stateByQuarter = new Map(states.map((state) => [state.quarter, state]));
-    const labels = [...new Set([...publicQuarterLabels(), ...stateByQuarter.keys()])].sort().reverse();
+    savedQuarterStates = new Map(states.map(state => [state.quarter, state]));
+    renderQuarterList(container);
+  }
+
+  function renderQuarterList(container) {
+    // A newly queued season has no saved metadata until its manifest arrives.
+    // Keep it visible while the public index is unavailable, even offline.
+    const catalog = publicQuarterLabels();
+    const older = new Set(catalog.slice(5));
+    const labels = [...new Set([...catalog, ...savedQuarterStates.keys(), ...pendingLabels])].sort().reverse();
     if (!labels.length) {
+      leaveQuarterRows(container);
+      openQuarterMenu?.close();
+      document.querySelector("[data-more-quarters]").hidden = true;
       container.innerHTML = '<p class="settings-note">本机还没有保存的季度。</p>';
       return;
     }
@@ -2010,118 +2188,108 @@
       list.className = "offline-quarter-list";
       container.replaceChildren(list);
     }
-    // Both lists are sorted. Insert missing rows without detaching an active
-    // menu, even when new public quarters are added ahead of it.
+    // Both lists are sorted. Never detach an unchanged row or its active menu.
     const wanted = new Set(labels);
     for (const row of [...list.children]) {
-      if (!wanted.has(row.dataset.offlineQuarter)) row.remove();
+      if (wanted.has(row.dataset.offlineQuarter)) continue;
+      leaveQuarterRows(row);
+      if (openQuarterMenu && row.contains(openQuarterMenu.button)) openQuarterMenu.close();
+      row.remove();
     }
     let cursor = list.firstElementChild;
-    let extra = 0;
-    for (const [position, quarter] of labels.entries()) {
-      const state = stateByQuarter.get(quarter) || initialQuarterState(quarter);
-      const view = quarterView(state);
-      const canDownload = capabilityState === "ready";
+    for (const quarter of labels) {
+      const state = savedQuarterStates.get(quarter);
       let row = cursor;
       if (row?.dataset.offlineQuarter === quarter) {
         cursor = row.nextElementSibling;
       } else {
-        row = document.createElement("article");
-        row.className = "offline-quarter";
-        row.dataset.offlineQuarter = quarter;
+        row = createQuarterRow(quarter);
         list.insertBefore(row, cursor);
       }
-      const earlier = position >= 5 && view.status === "NONE";
-      if (earlier) extra += 1;
-      row.toggleAttribute("data-earlier", earlier);
-      const signature = JSON.stringify([view.status, state.error, view.status !== "COMPLETE" && canDownload]);
-      if (row.viewSignature === signature) continue;
-      row.viewSignature = signature;
-      row.dataset.status = view.status;
-      const action = view.status === "COMPLETE"
-        ? actionLabel(view.status)
-        : canDownload ? actionLabel(view.status) : "离线不可用";
-      const removable = ["INCOMPLETE", "UPDATE_AVAILABLE", "UPDATE_INCOMPLETE"]
-        .includes(view.status);
-      const completeMenu = view.status === "COMPLETE"
-        ? `<div class="offline-quarter__menu" data-quarter-menu hidden>
-            <a class="button" href="../${quarter}/index.html">查看季度</a>
-            <button type="button" class="button" data-quarter-check>检查更新</button>
-            <button type="button" class="button" data-quarter-remove>移除离线资料</button>
-          </div>`
-        : "";
-      row.innerHTML = `
-        <div class="offline-quarter__info"><strong>${quarter}</strong><span>${statusLabel(view.status)}</span>${state.error ? `<small>${escapeHtml(state.error)}</small>` : ""}</div>
-        <div class="offline-quarter__actions">
-          <button type="button" class="button" data-quarter-action="${action}"
-            ${view.status === "COMPLETE" ? `aria-expanded="false" aria-label="${quarter} 更多操作…"` : !canDownload ? "disabled" : ""}>${action}</button>
-          ${completeMenu}
-          ${removable ? `<button type="button" class="button" data-quarter-remove>${removeLabel(view.status)}</button>` : ""}
-        </div>
-      `;
-      row.querySelector("[data-quarter-action]")?.addEventListener("click", async () => {
-        if (view.status === "COMPLETE") {
-          const menu = row.querySelector("[data-quarter-menu]");
-          const button = row.querySelector("[data-quarter-action]");
-          if (menu) {
-            menu.hidden = !menu.hidden;
-            button?.setAttribute("aria-expanded", String(!menu.hidden));
-          }
-          return;
+      row.older = older.has(quarter);
+      const { status } = quarterView(state);
+      if (row.dataset.status !== status) {
+        row.dataset.status = status;
+        const retained = row.querySelector("[data-retained]");
+        retained.hidden = !(state?.active && status !== "COMPLETE");
+        retained.textContent = retained.hidden ? "" : "旧版已保留";
+        const link = row.querySelector(".offline-quarter__info");
+        if (state?.active) link.href = `../${quarter}/index.html`;
+        else {
+          if (link === document.activeElement) row.focus({ preventScroll: true });
+          link.removeAttribute("href");
         }
-        try {
-          await enqueue([quarter]);
-        } catch (error) {
-          window.alert(shortError(error));
-        }
-        renderSettings(["quarter", "queue"]);
-      });
-      row.querySelector("[data-quarter-check]")?.addEventListener("click", async () => {
-        await detectUpdates();
-        renderSettings(["quarter"]);
-      });
-      row.querySelector("[data-quarter-remove]")?.addEventListener("click", async () => {
-        if (!window.confirm(removeConfirmation(quarter, view.status))) return;
-        try {
+      }
+      const revision = state?.active?.revision;
+      if (row.activeRevision !== revision || row.lastError !== (state?.error || "")) {
+        row.activeRevision = revision;
+        row.lastError = state?.error || "";
+        quarterNotice(row, row.command === "task" ? "" : row.lastError);
+      }
+    }
+    updateQuarterRows();
+  }
+
+  function quarterNotice(row, text) {
+    const note = row.querySelector("small");
+    if (note.textContent !== text) note.textContent = text;
+    note.hidden = !text;
+  }
+
+  async function checkFromRow(row, button) {
+    const quarter = row.dataset.offlineQuarter;
+    const revision = row.activeRevision;
+    openQuarterMenu?.close(true);
+    button.disabled = true;
+    quarterNotice(row, "正在检查更新…");
+    let message = "未能检查，请稍后重试";
+    try {
+      const result = await detectUpdates();
+      if (result.current.includes(quarter)) message = "已是最新";
+      else if (result.dataUpdates.includes(quarter)) message = "有更新";
+      else if (result.packageMaintenance.includes(quarter)) message = "资料未变，离线包有更新";
+      else if (!navigator.onLine) message = "联网后可以检查更新";
+    } catch {
+      // The saved copy remains available even when the check fails.
+    } finally {
+      button.disabled = false;
+      if (button.isConnected && row.activeRevision === revision) quarterNotice(row, message);
+    }
+  }
+
+  function bindQuarterActions(root) {
+    const container = root.querySelector("[data-settings-quarters]");
+    root.querySelector("[data-more-quarters]").onclick = () => {
+      container.querySelector(".offline-quarter-list")?.toggleAttribute("data-expanded");
+      updateQuarterRows();
+    };
+    container.addEventListener("click", async event => {
+      const control = event.target.closest("button, a");
+      const row = control?.closest("[data-offline-quarter]");
+      if (!row) return;
+      const { offlineQuarter: quarter, status } = row.dataset;
+      if (control.matches("a")) {
+        openQuarterMenu?.close();
+        return;
+      }
+      if (control.disabled) return;
+      if (control.hasAttribute("data-quarter-check")) return checkFromRow(row, control);
+      if (control.hasAttribute("data-quarter-action") && status === "COMPLETE") {
+        return toggleQuarterMenu(control);
+      }
+      try {
+        if (control.hasAttribute("data-quarter-remove")) {
+          if (!window.confirm(removeConfirmation(quarter, status))) return;
+          openQuarterMenu?.close(true);
           await removeQuarter(quarter);
-        } catch (error) {
-          window.alert(shortError(error));
+        } else {
+          await enqueue([quarter]);
         }
-        renderSettings(["quarter"]);
-      });
-      if (completeMenu) row.onkeydown = (event) => {
-        const menu = row.querySelector("[data-quarter-menu]");
-        if (event.key !== "Escape" || !menu || menu.hidden) return;
-        menu.hidden = true;
-        const button = row.querySelector("[data-quarter-action]");
-        button.setAttribute("aria-expanded", "false");
-        button.focus({ preventScroll: true });
-      };
-    }
-    let toggle = container.querySelector("[data-more-quarters]");
-    if (!toggle && extra) {
-      toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "button";
-      toggle.dataset.moreQuarters = "";
-      list.id = "settings-quarter-list";
-      toggle.setAttribute("aria-controls", list.id);
-      // Keep the trigger before the rows it reveals, including in Tab order.
-      container.prepend(toggle);
-    }
-    if (toggle) {
-      const update = () => {
-        const expanded = list.hasAttribute("data-expanded");
-        toggle.hidden = !extra;
-        toggle.setAttribute("aria-expanded", String(expanded));
-        toggle.textContent = expanded ? "收起早期季度" : `展开其余 ${extra} 个季度`;
-      };
-      toggle.onclick = () => {
-        list.toggleAttribute("data-expanded");
-        update();
-      };
-      update();
-    }
+      } catch (error) {
+        window.alert(shortError(error));
+      }
+      renderSettings(["quarter", "queue"]);
+    });
   }
 
   function renderQueueSelector(container) {
@@ -2213,6 +2381,16 @@
   async function renderQueue(container) {
     const queue = await currentQueue();
     if (settingsDirty.has("queue")) return;
+    displayedQueue = queue;
+    queueReadFailed = false;
+    const pending = queue.labels.filter(quarter => taskLabel(quarter, queue));
+    const changed = pending.join() !== pendingLabels.join();
+    pendingLabels = pending;
+    if (changed && savedQuarterStates) {
+      renderQuarterList(document.querySelector("[data-settings-quarters]"));
+    } else {
+      updateQuarterRows();
+    }
     const { progress, succeeded, failed, current, labels } = queue;
     const stateLabel = {
       idle: failed.length ? "本次下载已结束" : labels.length && labels.length === succeeded.length ? "已全部下载" : "暂无任务",
@@ -2226,7 +2404,9 @@
     const bar = percent === null ? "" : `
       <progress max="100" value="${percent}" aria-label="下载进度">${percent}%</progress>
       <p>${progress.verified_resources} / ${progress.total_resources} 个资源 · ${formatBytes(progress.verified_bytes)} / ${formatBytes(progress.total_bytes)}</p>`;
-    const count = labels.length
+    // Cancellation can race the last verified save. Only the library knows
+    // what is actually available after that save, not the queue's counter.
+    const count = labels.length && queue.state !== "cancelled"
       ? `<span>完成 ${succeeded.length} / ${labels.length} 个季度${failed.length ? ` · ${failed.length} 个未完成` : ""}</span>`
       : "";
     let status = container.querySelector(".queue-status");
@@ -2272,7 +2452,13 @@
   function initializeSettings() {
     const root = document.querySelector("[data-pwa-settings]");
     if (!root) return;
-    subscribe(({ areas }) => renderSettings(areas));
+    bindQuarterActions(root);
+    // Resource progress changes the queue display, not the saved manifest.
+    // Quarter writes carry their own notification, including the final commit.
+    subscribe(({ areas, name }) => renderSettings(
+      typeof name === "string" && name.startsWith("progress/")
+        ? areas.filter(area => area !== "quarter") : areas,
+    ));
     root.querySelector("[data-index-retry]").onclick = () => {
       if (indexStatus === "failed") void loadArchiveIndex(root);
     };
@@ -2372,9 +2558,9 @@
     if (appStatus.textContent !== appUpdateStatus) appStatus.textContent = appUpdateStatus;
   }
 
-  function quarterMenuView(quarter, state, queue) {
-    const pending = queue.labels.includes(quarter)
-      && !queue.succeeded.includes(quarter) && !queue.failed.includes(quarter);
+  function taskLabel(quarter, queue) {
+    if (!queue?.labels.includes(quarter)
+        || queue.succeeded.includes(quarter) || queue.failed.includes(quarter)) return "";
     const current = queue.current === quarter;
     const phase = {
       downloading: current ? "下载中" : "已排队",
@@ -2382,13 +2568,14 @@
       "waiting-network": "等待网络",
       "waiting-service-worker": "等待服务就绪",
     }[queue.state];
-    if (pending && phase) {
-      const percent = current ? progressPercent(quarter, queue.progress) : null;
-      return {
-        message: percent === null ? phase : `${phase} · ${percent}%`,
-        link: "查看下载任务",
-      };
-    }
+    if (!phase) return "";
+    const percent = current ? progressPercent(quarter, queue.progress) : null;
+    return percent === null ? phase : `${phase} · ${percent}%`;
+  }
+
+  function quarterMenuView(quarter, state, queue) {
+    const task = taskLabel(quarter, queue);
+    if (task) return { message: task, link: "查看下载任务" };
 
     const { status } = quarterView(state);
     const offline = !navigator.onLine && status !== "COMPLETE";

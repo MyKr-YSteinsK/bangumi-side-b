@@ -12,6 +12,7 @@ import shutil
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -96,6 +97,12 @@ def pwa_site(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def pwa_server(pwa_site: Path) -> Iterator[str]:
+    with serve_pwa(pwa_site) as url:
+        yield url
+
+
+@contextmanager
+def serve_pwa(pwa_site: Path) -> Iterator[str]:
     handler = functools.partial(
         http.server.SimpleHTTPRequestHandler,
         directory=str(pwa_site.parent),
@@ -3778,7 +3785,8 @@ def test_settings_reports_storage_and_controls_quarter_downloads(
         "document.querySelectorAll('[data-offline-quarter]').length === 2"
     )
     for heading in ("离线季度", "下载任务", "批量下载", "存储与应用", "高级诊断"):
-        assert page.get_by_role("heading", name=heading).is_visible()
+        section = page.get_by_role("heading", name=heading, level=2, exact=True)
+        assert section.is_visible()
     assert page.locator("select").count() == 0
     assert page.get_by_text("2.0 KiB").is_visible()
     assert page.get_by_text("8.0 KiB").is_visible()

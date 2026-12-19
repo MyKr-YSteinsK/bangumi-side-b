@@ -109,12 +109,31 @@ to the current quarter. The first three failed quarters have individual
 summaries based on their own saved progress. A missing record, wrong quarter
 or invalid counts suppress the percentage. The expandable error list retains
 the existing queue limit. Pause, continue and cancel leave verified resources
-intact. An interrupted update keeps its active package.
+intact. An interrupted update keeps its active package. The queue mutation
+waits for an in-flight promotion. If a cancellation arrives during this
+transaction the saved quarter can be complete even though the queue did not
+record a success. The cancelled state omits the count. The library and the
+verified local package determine availability.
 
-The five newest rows and all saved or unfinished packages stay in view when
-the directory is collapsed. Expanding it changes visibility only. The index
-still supplies the complete bulk selection. A quarter's action menu closes
-on Escape and returns focus to the original trigger.
+The collapsed library shows the five newest public quarters plus all saved,
+unfinished and pending quarters. A queued label survives loss of the public
+index even before the first manifest arrives. Only the public index supplies
+the bulk selection. Rows link to saved quarters whenever an active version
+exists. While queued, each row links to the queue controls and suppresses
+duplicate requests and removal. A failed queue read clears any stale percentage
+and keeps the path to retry.
+
+The task summary and library share one queue snapshot. A named resource
+progress notification updates the queue without scanning saved manifests.
+Separate quarter notifications reconcile the saved rows. A late index may
+insert rows without replacing an unchanged open button or link.
+
+At most one saved quarter's actions are open. They stay within the safe
+viewport as layout changes. Tab follows the links and buttons in order.
+Escape returns focus to the trigger. An outside tap or a new focus target
+closes the actions without taking focus back. WebKit may briefly focus a
+button's non-interactive ancestor during a tap. This event must not consume
+the intended click.
 
 ## Content lifecycle invariants
 

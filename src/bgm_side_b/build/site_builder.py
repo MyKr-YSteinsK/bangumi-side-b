@@ -1017,7 +1017,8 @@ def _theme_choice(value: str, label: str, icon: str) -> str:
     return (
         f'<button type="button" data-theme-choice="{value}" aria-pressed="false">'
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
-        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{icon}"/></svg>'
+        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{icon}"/>'
+        '<path class="theme-check" stroke-width="2.8" d="M4.5 12.5l5 5 10-11"/></svg>'
         f'{label}</button>'
     )
 
@@ -1034,7 +1035,7 @@ def _settings_html(
         '</div></section>'
         '<section class="appearance" aria-labelledby="appearance-title"><h2 id="appearance-title">外观</h2>'
         '<div class="theme-picker" role="group" aria-labelledby="appearance-title">'
-        + _theme_choice("system", "跟随系统", "M3 4h18v13H3zM12 17v4m-5 0h10")
+        + _theme_choice("system", "跟随系统", "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20v20")
         + _theme_choice("light", "浅色", "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5")
         + _theme_choice("dark", "深色", "M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z")
         + '</div></section><div class="settings-sections">'

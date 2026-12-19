@@ -2215,7 +2215,7 @@
     if (settingsDirty.has("queue")) return;
     const { progress, succeeded, failed, current, labels } = queue;
     const stateLabel = {
-      idle: failed.length ? "本次下载已结束" : labels.length && labels.length === succeeded.length ? "已全部下载" : "暂无下载任务",
+      idle: failed.length ? "本次下载已结束" : labels.length && labels.length === succeeded.length ? "已全部下载" : "暂无任务",
       downloading: "正在下载",
       paused: "已暂停",
       "waiting-network": "等待网络",
@@ -2235,6 +2235,8 @@
         <div class="queue-actions"></div><div data-queue-errors></div></div>`;
       status = container.firstElementChild;
     }
+    status.toggleAttribute("data-empty", queue.state === "idle" && !current
+      && !labels.length && !failed.length && !queue.errors.length);
     status.querySelector("[data-queue-summary]").innerHTML = `
       <div class="queue-progress" data-queue-progress>
         <div class="queue-progress__label">

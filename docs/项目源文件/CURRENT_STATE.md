@@ -1,5 +1,13 @@
 # Bangumi Side B 当前状态
 
+## Plan-106 · 设置与昼夜外观
+
+2026-12-20 · 源码 0.12.7 · [Issue #34](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/34)。接续 Plan-105 的 `b1f7011`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/50509447805)）。竖屏显示昼夜预览，短横屏只保留图形和文字，勾号表示当前选择。放大两倍仍能点到深色。暂无任务时只占一行，横屏下两季度样本的第一项下载上移约 120px。
+
+336 组里，选项超出外观组件从 74 组降至 0，越出屏幕从 56 组降至 0。正常或延迟加载时，从菜单进入关于和更新日志的标题保留顶部安全区及 16px 间距。用户滚动时停止跟随，前进后退保留阅读位置。[试排和边界](体验升级路线.md#昼夜选择与阅读落点)。
+
+构建、增量、版本与资料 129 项通过。按收集清单核对 432 个不同浏览器用例。外观、任务与设置 67 项，菜单等 112 项，布局与导航 156 项，完整 PWA 88 项，发布冒烟 21 项，分组有重叠。Windows Chromium 与 WebKit 自动化，未测实体 iPhone、读屏、系统字号、实际 Safari 与安装后使用。没有访问真实 Bangumi、改变正式输入和站点或发布 Pages。提交与 CI 见 Issue 回执。接下来重点检查离线季度的状态和操作。
+
 ## Plan-105 · 手机菜单和离线操作
 
 2026-12-20 · 源码 0.12.6 · [Issue #33](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/33)。接续 Plan-104 的 `c448343`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/50505365527)）。菜单竖屏单列，横屏分两列。当前页带勾，下载、移除、不可用有各自的文字和颜色。状态只展示当前季度的进度。通知到达后保留有效控件与焦点，操作变化时不会跳到移除。

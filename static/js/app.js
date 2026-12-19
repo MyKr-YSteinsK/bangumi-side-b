@@ -1344,6 +1344,60 @@
   void openLatest();
 })();
 
+// Metadata above these headings may arrive well after the browser follows a
+// fragment. Keep that initial landing spot only until the reader takes over.
+(() => {
+  "use strict";
+  const settings = document.querySelector("[data-pwa-settings]");
+  if (!settings) return;
+
+  function followHeading() {
+    const fragment = location.hash;
+    if (fragment !== "#settings-app-title" && fragment !== "#settings-changelog-title") return;
+    const heading = settings.querySelector(fragment);
+    if (!heading) return;
+    const listeners = new AbortController();
+    let alignedY;
+    const observer = new ResizeObserver(() => {
+      if (location.hash !== fragment) return stop();
+      if (Math.abs(offset()) > 1) heading.scrollIntoView({ block: "start", behavior: "instant" });
+      alignedY = scrollY;
+    });
+    function offset() {
+      return heading.getBoundingClientRect().top - parseFloat(getComputedStyle(heading).scrollMarginTop);
+    }
+    function stop() {
+      observer.disconnect();
+      listeners.abort();
+    }
+    const options = { passive: true, signal: listeners.signal };
+    for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "pagehide"]) {
+      window.addEventListener(event, stop, options);
+    }
+    window.addEventListener("hashchange", () => {
+      if (location.hash !== fragment) stop();
+    }, options);
+    window.addEventListener("scroll", () => {
+      // Ignore native anchoring that already kept the heading aligned.
+      if (alignedY !== undefined && scrollY !== alignedY && Math.abs(offset()) > 1) stop();
+    }, options);
+    observer.observe(settings);
+  }
+
+  // Back, forward and reload restore a reading position, even with a hash.
+  const navigation = performance.getEntriesByType("navigation")[0];
+  if (!navigation || navigation.type === "navigate") followHeading();
+  for (const link of document.querySelectorAll('[data-mobile-menu] a[href*="#"]')) {
+    link.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey
+        || event.altKey || event.shiftKey) return;
+      requestAnimationFrame(() => {
+        if (location.hash === link.hash) followHeading();
+      });
+    });
+  }
+})();
+
 /* Small native listbox primitive shared by archive controls and Settings. */
 (() => {
   "use strict";

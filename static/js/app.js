@@ -3715,7 +3715,10 @@
     article.dataset.tags = record.allowed_tags.join("|");
     article.dataset.quarter = record.quarter || "";
     const ratingScore = record.score ?? record.rating_score;
-    article.dataset.score = ratingScore === null || ratingScore === undefined ? "" : String(ratingScore);
+    const scoreLabel = archive.formatRating(ratingScore);
+    const votes = record.rating_count == null ? "" : `${record.rating_count} 人`;
+    article.dataset.score = String(ratingScore ?? "");
+    article.dataset.ratingCount = String(record.rating_count ?? "");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "subject-row__open";
@@ -3801,6 +3804,9 @@
     button.setAttribute("aria-description", [
       label, record.appearance === "continuing" ? "续播" : "",
       facts.textContent, record.air_date ? `首播 ${record.air_date}` : "",
+      original.textContent && original.textContent !== title.textContent ? `原名 ${original.textContent}` : "",
+      article.dataset.score ? `${scoreLabel} 分` : "",
+      article.dataset.score && votes ? `${votes}评分` : "",
     ].filter(Boolean).join("，"));
     content.append(metadata);
     const tagList = document.createElement("span");
@@ -3816,9 +3822,13 @@
     const score = document.createElement("span");
     score.className = "subject-row__score";
     const scoreValue = document.createElement("b");
-    scoreValue.textContent = archive.formatRating(record.score ?? record.rating_score);
+    scoreValue.textContent = scoreLabel;
     const count = document.createElement("small");
-    count.textContent = record.rating_count === null || record.rating_count === undefined ? "—" : String(record.rating_count);
+    if (votes) {
+      const label = document.createElement("span");
+      label.textContent = "评分";
+      count.append(votes, label);
+    }
     score.append(scoreValue, count);
     button.append(score);
     article.append(button);

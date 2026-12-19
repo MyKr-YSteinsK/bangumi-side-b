@@ -625,7 +625,34 @@ def test_subject_row_exposes_compact_quarter_grid_date() -> None:
     assert 'class="subject-row__meta-full">2026-07-02</span>' in row
     assert 'class="subject-row__meta-grid" aria-hidden="true">07-02</span>' in row
     assert 'class="subject-row__season"' not in row
-    assert 'aria-description="TV · 12话 · 原创，首播 2026-07-02"' in row
+    assert (
+        'aria-description="TV · 12话 · 原创，首播 2026-07-02，'
+        '原名 Original 101，8.0 分，10 人评分"'
+    ) in row
+    assert '<b>8.0</b><small>10 人<span>评分</span></small>' in row
+
+
+@pytest.mark.parametrize(
+    ("score", "count", "description", "visible"),
+    [
+        (None, None, "", "<b>—</b><small></small>"),
+        (0, 0, "，0.0 分，0 人评分", "<b>0.0</b><small>0 人<span>评分</span></small>"),
+        (10, None, "，10.0 分", "<b>10.0</b><small></small>"),
+    ],
+)
+def test_card_distinguishes_missing_and_zero_ratings(
+    score: int | None, count: int | None, description: str, visible: str
+) -> None:
+    row = _subject_row({
+        "id": 310,
+        "preferred_title": "Original",
+        "original_title": "Original",
+        "score": score,
+        "rating_count": count,
+    }, 1)
+    assert f'aria-description="TV · 来源未知{description}"' in row
+    assert f'data-score="{score if score is not None else ""}"' in row
+    assert visible in row
 
 
 def test_bgm_571784_episode_count_survives_projection_and_site_build(

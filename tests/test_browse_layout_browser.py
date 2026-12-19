@@ -181,6 +181,87 @@ def test_browse_toolbar_and_readability(
 
 
 @pytest.mark.parametrize("mode", ["grid", "list"])
+def test_phone_card_reading_survives_deferred_hydration(
+    motion_browser: Browser, site_server: str, mode: str,
+) -> None:
+    page = phone_page(motion_browser, 393, 852, 100)
+    page.add_init_script(f"localStorage.setItem('bsb-browse-view-mode', '{mode}')")
+    scripts: list[Route] = []
+    page.route("**/assets/app.*.js", lambda route: scripts.append(route))
+    try:
+        with page.expect_request("**/assets/app.*.js"):
+            page.goto(f"{site_server}/2026-07/index.html", wait_until="commit")
+        cards = page.locator('[data-list-section="tv"] .subject-row:visible')
+        first = cards.first
+        first.wait_for()
+        assert len(scripts) == 1
+        # The server and the app should present the same poster and rating geometry.
+        boxes = """row => ['cover','title','score'].flatMap(name => {
+          const box = row.querySelector('.subject-row__'+name).getBoundingClientRect();
+          return [box.width, box.height, box.x - row.getBoundingClientRect().x];
+        })"""
+        key = first.get_attribute("data-record-key")
+        before = first.evaluate(boxes)
+        if mode == "grid":
+            assert before[0] > 100
+        else:
+            assert before[0] == 52
+        assert before[-3] > 0
+        assert not page.locator("html").get_attribute("data-browse-hydrated")
+        scripts.pop().continue_()
+        expect(page.locator("html")).to_have_attribute("data-browse-hydrated", "true")
+        card = page.locator(f'[data-record-key="{key}"].subject-row')
+        assert card.evaluate(boxes) == pytest.approx(before, abs=1)
+        button = card.locator("button")
+        name = button.get_attribute("aria-label")
+        assert name == f"打开 {card.locator('.subject-row__title').text_content()}"
+        assert f"{card.get_attribute('data-rating-count')} 人评分" in (
+            button.get_attribute("aria-description") or ""
+        )
+        assert "人" in card.locator(".subject-row__score small").inner_text()
+        if mode == "grid":
+            assert first.evaluate("""row => {
+              const next = row.nextElementSibling;
+              const rect = n => n.querySelector('.subject-row__meta')
+                .getBoundingClientRect();
+              const t = row.querySelector('strong');
+              t.textContent = '某个地方发生的故事与新学期 第二季 学园祭篇';
+              return Math.abs(rect(row).bottom - rect(next).bottom) <= 1
+                && t.scrollHeight <= t.clientHeight + 1
+                && parseFloat(getComputedStyle(t).fontSize) >= 16;
+            }""")
+    finally:
+        page.context.close()
+
+
+def test_archive_card_zero_is_distinct_from_missing_votes(
+    motion_page: Page, site_server: str, mobile_site: Path
+) -> None:
+    page = motion_page
+    catalog = json.loads((mobile_site / "data/catalog/2026.json").read_bytes())
+    for row in catalog["records"]:
+        if row["id"] == 101:
+            count = 0 if row["appearance"] == "continuing" else None
+            row.update(score=0, rating_count=count, original_title="", cover=None)
+    page.route("**/data/catalog/2026.json", lambda route: route.fulfill(json=catalog))
+    page.goto(f"{site_server}/archive/index.html?year=2026")
+    page.locator(".subject-row:visible").first.wait_for()
+    page.locator("[data-search]").fill("101")
+    for kind in ("continuing", "premiere"):
+        card = page.locator(
+            f'.subject-row[data-subject-id="101"][data-appearance="{kind}"]:visible'
+        )
+        expect(card.locator(".subject-row__score b")).to_have_text("0.0")
+        expect(card.locator(".subject-row__cover--missing")).to_be_visible()
+        description = card.locator("button").get_attribute("aria-description") or ""
+        assert "0.0 分" in description and "原名" not in description
+        count = card.locator(".subject-row__score small")
+        if kind == "continuing":
+            assert "0 人评分" in description and "0 人" in count.inner_text()
+        else:
+            assert "人评分" not in description and count.is_hidden()
+
+@pytest.mark.parametrize("mode", ["grid", "list"])
 def test_archive_card_dates_and_tall_titles(
     motion_page: Page, site_server: str, mode: str
 ) -> None:
@@ -200,13 +281,18 @@ def test_archive_card_dates_and_tall_titles(
     ]
     description = continuing.locator("button").get_attribute("aria-description")
     assert description and "2026 夏季，续播" in description
+    original = continuing.locator(".subject-row__original").text_content()
+    rating = continuing.locator(".subject-row__score b").text_content()
+    assert f"原名 {original}" in description
+    assert f"{rating} 分" in description
+    assert f"{continuing.get_attribute('data-rating-count')} 人评分" in description
     facts = continuing.locator(".subject-row__facts").inner_text()
     assert facts == "TV · 12话 · 原创动画"
     # Stress the actual result layout without changing the search or routing model.
     continuing.evaluate("""row => {
-      row.querySelector('.subject-row__title').textContent = '长片名'.repeat(20);
+      row.querySelector('.subject-row__title').textContent = '长片名'.repeat(48);
       row.querySelector('.subject-row__original').textContent = 'Original'.repeat(50);
-      row.querySelector('.subject-row__score small').textContent = '123456';
+      row.querySelector('.subject-row__score small').firstChild.data = '123456 人';
     }""")
     for width in (360, 393, 852, 1024, 1280):
         page.set_viewport_size({"width": width, "height": 393 if width == 852 else 852})
@@ -236,7 +322,10 @@ def test_archive_card_dates_and_tall_titles(
               && (score.bottom <= text.top + 1 || meta.right <= score.left + 1),
           };
         }""")
-        assert metrics == {"width": width, "lines": 2, "fit": True, "ordered": True}
+        assert metrics == {
+            "width": width, "lines": 4 if mode == "grid" else 3,
+            "fit": True, "ordered": True,
+        }
     button = continuing.locator("button")
     button.focus()
     page.keyboard.press("Enter")
@@ -312,7 +401,8 @@ def test_enlarged_browse_controls_and_cards(
     expect(row).to_be_visible()
     row.evaluate("""row => {
         row.querySelector('.subject-row__title').textContent = '长标题'.repeat(20);
-        row.querySelector('.subject-row__score small').textContent = '123456';
+        row.querySelector('.subject-row__score b').textContent = '10.0';
+        row.querySelector('.subject-row__score small').firstChild.data = '123456 人';
     }""")
     for mode in ("grid", "list"):
         page.locator(f'button[data-view-mode="{mode}"]').click()
@@ -325,6 +415,9 @@ def test_enlarged_browse_controls_and_cards(
           return document.documentElement.scrollWidth <= innerWidth
             && score.width > 0 && title.width > 0 && title.bottom <= meta.top + 1
             && score.left >= box.left - 1 && score.right <= box.right + 1
+            && item('score').scrollWidth <= score.width + 1
+            && rect('score small').width
+            && item('score small').innerText.includes('123456 人')
             && (score.bottom <= title.top + 1 || score.top >= meta.bottom - 1
               || score.left >= title.right - 1)
             && item('open').scrollWidth <= box.width + 1;

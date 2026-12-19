@@ -1358,6 +1358,8 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
     score = value.get("score", value.get("rating_score"))
     score_label = "—" if score is None else f"{float(score):.1f}"
     rating_count = value.get("rating_count")
+    votes = f"{rating_count} 人" if rating_count is not None else ""
+    count_html = f"{html.escape(votes)}<span>评分</span>" if votes else ""
     air_date = str(value.get("air_date") or "")
     grid_air_date = (
         air_date[5:]
@@ -1394,6 +1396,9 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
     description = "，".join(filter(None, (
         label, "续播" if appearance == "continuing" else "",
         facts, f"首播 {air_date}" if air_date else "",
+        f"原名 {original}" if original and original != preferred else "",
+        f"{score_label} 分" if score is not None else "",
+        f"{votes}评分" if votes and score is not None else "",
     )))
     return (
         f'<article class="subject-row" role="listitem" data-subject-id="{subject_id}" '
@@ -1416,7 +1421,7 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
         f'<span class="subject-row__facts">{html.escape(facts)}</span>{when}</span>'
         f'<span class="subject-row__tags">{tags_html}</span></span>'
         f'<span class="subject-row__score"><b>{score_label}</b>'
-        f'<small>{html.escape(str(rating_count)) if rating_count is not None else "—"}</small></span>'
+        f'<small>{count_html}</small></span>'
         f'</button></article>'
     )
 

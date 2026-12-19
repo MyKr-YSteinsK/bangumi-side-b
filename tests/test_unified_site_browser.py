@@ -749,14 +749,18 @@ def test_mobile_quarter_is_cover_first_and_continuous(
     box = cover.bounding_box()
     assert box is not None and abs((box["width"] / box["height"]) - (2 / 3)) < 0.08
     score = tv_rows.first.locator(".subject-row__score")
-    score_style = score.evaluate("node => getComputedStyle(node)")
-    assert score_style["position"] == "absolute"
     score_box = score.bounding_box()
-    assert score_box is not None and score_box["y"] <= box["y"] + 12
-    assert score_box["x"] + score_box["width"] <= box["x"] + box["width"] + 1
-    assert tv_rows.first.locator(".subject-row__score small").evaluate(
-        "node => Number.parseFloat(getComputedStyle(node).opacity) < 1"
-    )
+    assert score_box is not None and score_box["height"] <= box["height"] * .22
+    assert abs(score_box["y"] + score_box["height"] - box["y"] - box["height"]) < 1
+    assert abs(score_box["x"] - box["x"]) < 1
+    assert abs(score_box["width"] - box["width"]) < 1
+    assert "人" in score.locator("small").inner_text()
+    assert score.evaluate("""n => {
+      const b = n.querySelector('b').getBoundingClientRect();
+      const votes = n.querySelector('small').getBoundingClientRect();
+      const box = n.getBoundingClientRect();
+      return b.left > box.left && b.right < votes.left && votes.right < box.right;
+    }""")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert tv_rows.first.locator("[data-open-subject]").bounding_box()["height"] >= 44
 

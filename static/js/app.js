@@ -287,32 +287,40 @@
     }
   }
 
-  function positionPopover(popover, anchor) {
-    if (!popover || !anchor) return;
-    const anchorBox = anchor.getBoundingClientRect();
-    const viewportPadding = 8;
-    const width = Math.min(
-      Math.max(popover.offsetWidth, 12 * parseFloat(getComputedStyle(document.documentElement).fontSize || "16")),
-      Math.max(0, window.innerWidth - viewportPadding * 2),
-    );
-    const left = Math.max(
-      viewportPadding,
-      Math.min(anchorBox.right - width, window.innerWidth - width - viewportPadding),
-    );
-    const below = anchorBox.bottom + 6;
-    const top = below + popover.offsetHeight <= window.innerHeight - viewportPadding
-      ? below
-      : Math.max(viewportPadding, anchorBox.top - popover.offsetHeight - 6);
-    popover.style.left = `${Math.round(left)}px`;
-    popover.style.top = `${Math.round(top)}px`;
-    popover.style.width = `${Math.round(width)}px`;
-  }
+  function anchorPopover(popover, anchor, close) {
+    function place() {
+      const rect = anchor.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight || !rect.width) {
+        close(popover.contains(document.activeElement));
+        return;
+      }
+      const inset = 8;
+      const gap = 6;
+      const above = rect.top - gap - inset;
+      const below = window.innerHeight - inset - gap - rect.bottom;
+      const height = popover.scrollHeight + popover.offsetHeight - popover.clientHeight;
+      const openBelow = below >= height || below >= above;
+      const space = openBelow ? below : above;
+      popover.style.maxHeight = `${Math.max(0, Math.floor(space))}px`;
+      const width = popover.offsetWidth;
+      const left = Math.max(inset, Math.min(rect.right - width, window.innerWidth - width - inset));
+      const top = openBelow ? rect.bottom + gap : rect.top - gap - popover.offsetHeight;
+      popover.style.left = `${Math.round(left)}px`;
+      popover.style.top = `${Math.round(top)}px`;
+    }
 
-  function clearPopoverPosition(popover) {
-    if (!popover) return;
-    popover.style.removeProperty("left");
-    popover.style.removeProperty("top");
-    popover.style.removeProperty("width");
+    place();
+    if (popover.hidden) return;
+    // Font changes can reflow the toolbar without a viewport resize.
+    const observer = new ResizeObserver(place);
+    observer.observe(anchor);
+    observer.observe(anchor.parentElement);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+      for (const name of ["left", "top", "max-height"]) popover.style.removeProperty(name);
+    };
   }
 
   function releaseBrowsePrepaint(root, mode) {
@@ -1206,8 +1214,7 @@
     reconcileChildren,
     browseCoverPath,
     bindBrowseCover,
-    positionPopover,
-    clearPopoverPosition,
+    anchorPopover,
     releaseBrowsePrepaint,
     prefersReducedMotion,
     withResultMotion,
@@ -2561,10 +2568,11 @@
     });
     const sortButton = quarterRoot.querySelector("[data-sort-toggle]");
     const sortPopover = quarterRoot.querySelector("[data-sort-popover]");
+    let releasePosition;
     closeSortPopover = (restoreFocus = false) => {
       if (!sortPopover || sortPopover.hidden) return;
       sortPopover.hidden = true;
-      archive.clearPopoverPosition(sortPopover);
+      releasePosition?.();
       sortButton?.setAttribute("aria-expanded", "false");
       if (restoreFocus) sortButton?.focus();
     };
@@ -2589,7 +2597,7 @@
         });
         return button;
       }));
-      archive.positionPopover(sortPopover, sortButton);
+      releasePosition = archive.anchorPopover(sortPopover, sortButton, closeSortPopover);
       if (focusOption) sortPopover.querySelector('[aria-checked="true"]')?.focus();
     };
     sortPopover?.addEventListener("keydown", (event) => {
@@ -4201,10 +4209,11 @@
       render();
     });
     const sortButton = root.querySelector("[data-sort-toggle]");
+    let releasePosition;
     closeSortPopover = (restoreFocus = false) => {
       if (!selectors.sortPopover || selectors.sortPopover.hidden) return;
       selectors.sortPopover.hidden = true;
-      archive.clearPopoverPosition(selectors.sortPopover);
+      releasePosition?.();
       sortButton?.setAttribute("aria-expanded", "false");
       if (restoreFocus) sortButton?.focus();
     };
@@ -4230,7 +4239,7 @@
         });
         return button;
       }));
-      archive.positionPopover(selectors.sortPopover, sortButton);
+      releasePosition = archive.anchorPopover(selectors.sortPopover, sortButton, closeSortPopover);
       if (focusOption) selectors.sortPopover.querySelector('[aria-checked="true"]')?.focus();
     };
     selectors.sortPopover?.addEventListener("keydown", (event) => {

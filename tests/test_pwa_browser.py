@@ -585,11 +585,20 @@ def failing_manifest_server(pwa_site: Path) -> Iterator[str]:
 
 
 @pytest.fixture
-def slow_pwa_server(pwa_site: Path) -> Iterator[str]:
+def slow_pwa_server(
+    pwa_site: Path,
+) -> Iterator[tuple[str, threading.Event, threading.Event]]:
+    started = threading.Event()
+    release = threading.Event()
+
     class SlowHandler(http.server.SimpleHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             if self.path.split("?", 1)[0].endswith("/sw-v2.js"):
+                started.set()
                 time.sleep(7)
+                if not release.wait(30):
+                    self.send_error(504, "worker response timeout")
+                    return
             super().do_GET()
 
     handler = functools.partial(SlowHandler, directory=str(pwa_site.parent))
@@ -597,8 +606,9 @@ def slow_pwa_server(pwa_site: Path) -> Iterator[str]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}/bangumi-side-b"
+        yield f"http://127.0.0.1:{server.server_port}/bangumi-side-b", started, release
     finally:
+        release.set()
         server.shutdown()
         thread.join()
         server.server_close()
@@ -1025,17 +1035,21 @@ def test_persisted_queue_waits_for_service_worker_after_registration_failure(
 
 def test_slow_service_worker_activation_stays_registering_and_then_downloads(
     chromium: Browser,
-    slow_pwa_server: str,
+    slow_pwa_server: tuple[str, threading.Event, threading.Event],
 ) -> None:
     context = chromium.new_context()
     page = context.new_page()
-    page.goto(f"{slow_pwa_server}/settings/index.html")
+    url, started, release = slow_pwa_server
+    page.goto(f"{url}/settings/index.html")
+    assert started.wait(10)
     page.wait_for_function(
         "window.BsbPwa?.capabilityState() === 'registering'"
     )
+    # Keep the worker pending through the probe even on a busy test host.
     page.wait_for_timeout(5200)
     assert page.evaluate("window.BsbPwa.capabilityState()") == "registering"
     assert page.locator("[data-retry-service-worker]").count() == 0
+    release.set()
     page.wait_for_function(
         "window.BsbPwa.capabilityState() === 'ready'",
         timeout=15000,
@@ -1051,7 +1065,7 @@ def test_slow_service_worker_activation_stays_registering_and_then_downloads(
 
 def test_page_load_and_first_enqueue_share_one_registration_attempt(
     chromium: Browser,
-    slow_pwa_server: str,
+    slow_pwa_server: tuple[str, threading.Event, threading.Event],
 ) -> None:
     context = chromium.new_context()
     context.add_init_script(
@@ -1069,9 +1083,13 @@ def test_page_load_and_first_enqueue_share_one_registration_attempt(
         """
     )
     page = context.new_page()
-    page.goto(f"{slow_pwa_server}/settings/index.html")
+    url, started, release = slow_pwa_server
+    page.goto(f"{url}/settings/index.html")
+    assert started.wait(10)
     page.wait_for_function("window.__registerCalls === 1")
-    page.evaluate("async () => window.BsbPwa.enqueue(['2026-07'])")
+    page.evaluate("() => { window.__enqueue = window.BsbPwa.enqueue(['2026-07']); }")
+    release.set()
+    page.evaluate("() => window.__enqueue")
     _wait_for_queue(page, 1)
     assert page.evaluate("window.__registerCalls") == 1
     context.close()

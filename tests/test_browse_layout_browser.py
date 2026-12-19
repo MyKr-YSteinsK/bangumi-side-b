@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 
 from tests.test_mobile_webkit_browser import mobile_site as mobile_site
 from tests.test_mobile_webkit_browser import motion_browser as motion_browser
@@ -21,37 +21,7 @@ VIEWPORTS = (
 )
 
 
-@pytest.mark.parametrize("width,height", VIEWPORTS)
-@pytest.mark.parametrize("mode", ["grid", "list"])
-@pytest.mark.parametrize("section", ["2026-07", "archive"])
-def test_browse_toolbar_and_readability(
-    motion_page: Page,
-    site_server: str,
-    section: str,
-    mode: str,
-    width: int,
-    height: int,
-) -> None:
-    page = motion_page
-    page.set_viewport_size({"width": width, "height": height})
-    if mode == "list":
-        page.add_init_script("localStorage.setItem('bsb-browse-view-mode', 'list')")
-    page.goto(f"{site_server}/{section}/index.html")
-    page.wait_for_function("""mode => {
-      const root = document.querySelector('main[data-archive-app]');
-      return document.documentElement.dataset.browseHydrated === 'true'
-        && root?.dataset.viewMode === mode && !root.querySelector('.master-pane').inert
-        && root.querySelector('.subject-row:not([hidden])')?.getClientRects().length;
-    }""", arg=mode)
-    row = page.locator(".subject-row:visible").first
-    first = row.evaluate("""node => {
-      const font = s => parseFloat(getComputedStyle(node.querySelector(s)).fontSize);
-      return {
-        top: node.getBoundingClientRect().top,
-        title: font('.subject-row__title'),
-        meta: font('.subject-row__meta'),
-      };
-    }""")
+def _assert_toolbar(page: Page, width: int) -> None:
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     for selector in (
         "[data-search]", "[data-filter-toggle]", "[data-sort-toggle]",
@@ -98,6 +68,39 @@ def test_browse_toolbar_and_readability(
     )
     assert content <= available + 1
 
+
+@pytest.mark.parametrize("width,height", VIEWPORTS)
+@pytest.mark.parametrize("mode", ["grid", "list"])
+@pytest.mark.parametrize("section", ["2026-07", "archive"])
+def test_browse_toolbar_and_readability(
+    motion_page: Page,
+    site_server: str,
+    section: str,
+    mode: str,
+    width: int,
+    height: int,
+) -> None:
+    page = motion_page
+    page.set_viewport_size({"width": width, "height": height})
+    if mode == "list":
+        page.add_init_script("localStorage.setItem('bsb-browse-view-mode', 'list')")
+    page.goto(f"{site_server}/{section}/index.html")
+    page.wait_for_function("""mode => {
+      const root = document.querySelector('main[data-archive-app]');
+      return document.documentElement.dataset.browseHydrated === 'true'
+        && root?.dataset.viewMode === mode && !root.querySelector('.master-pane').inert
+        && root.querySelector('.subject-row:not([hidden])')?.getClientRects().length;
+    }""", arg=mode)
+    row = page.locator(".subject-row:visible").first
+    first = row.evaluate("""node => {
+      const font = s => parseFloat(getComputedStyle(node.querySelector(s)).fontSize);
+      return {
+        top: node.getBoundingClientRect().top,
+        title: font('.subject-row__title'),
+        meta: font('.subject-row__meta'),
+      };
+    }""")
+    _assert_toolbar(page, width)
     if width == 393:
         assert 0 < first["top"] <= (443 if section == "archive" else 317.5), first
     if width == 1440 and section == "archive":
@@ -203,3 +206,115 @@ def test_archive_unrated_continuation_keeps_season_without_cover(
         assert card.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     card.locator(".subject-row__season").click()
     page.wait_for_function("location.hash === '#bgm-101'")
+
+
+# Zoom via the root font, independent of the viewport scale and pixel ratio.
+ENLARGED = (
+    (360, 125), (360, 150), (360, 200), (393, 150), (430, 150),
+    (667, 200), (768, 200), (1024, 150), (1280, 200),
+)
+
+
+def _set_type(page: Page, size: int) -> None:
+    page.evaluate("n => document.documentElement.style.fontSize = n + '%'", size)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => "
+                  "requestAnimationFrame(() => r(true))))")
+
+
+@pytest.mark.parametrize("section", ["2026-07", "archive"])
+@pytest.mark.parametrize("width,percent", ENLARGED)
+def test_enlarged_browse_controls_and_cards(
+    motion_page: Page, site_server: str, section: str, width: int, percent: int,
+) -> None:
+    page = motion_page
+    page.set_viewport_size({"width": width, "height": 375 if width == 667 else 852})
+    page.emulate_media(
+        reduced_motion="reduce", color_scheme="dark" if percent == 200 else "light"
+    )
+    page.goto(f"{site_server}/{section}/index.html")
+    expect(page.locator("html")).to_have_attribute("data-browse-hydrated", "true")
+    _set_type(page, percent)
+    _assert_toolbar(page, width)
+    page.locator("[data-search]").fill("101")
+    row = page.locator('.subject-row:visible[data-appearance="continuing"]').first
+    expect(row).to_be_visible()
+    row.evaluate("""row => {
+        row.querySelector('.subject-row__title').textContent = '长标题'.repeat(20);
+        row.querySelector('.subject-row__score small').textContent = '123456';
+    }""")
+    for mode in ("grid", "list"):
+        page.locator(f'button[data-view-mode="{mode}"]').click()
+        expect(page.locator("[data-search]")).to_have_value("101")
+        assert row.evaluate("""row => {
+          const item = key => row.querySelector('.subject-row__' + key);
+          const rect = key => item(key).getBoundingClientRect();
+          const box = row.getBoundingClientRect();
+          const title = rect('title'), score = rect('score'), meta = rect('meta');
+          return document.documentElement.scrollWidth <= innerWidth
+            && score.width > 0 && title.width > 0 && title.bottom <= meta.top + 1
+            && score.left >= box.left - 1 && score.right <= box.right + 1
+            && (score.bottom <= title.top + 1 || score.top >= meta.bottom - 1
+              || score.left >= title.right - 1)
+            && item('open').scrollWidth <= box.width + 1;
+        }"""), (mode, width, percent)
+    page.locator("[data-search]").fill("")
+    if section == "archive":
+        for scope in ("range", "quarter", "year"):
+            page.locator(f'[data-scope-choice="{scope}"]').click()
+            expect(page.locator(f"#scope-panel-{scope}")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    else:
+        page.locator("[data-quarter-selector]").click()
+        sheet = page.locator("[data-quarter-sheet]")
+        expect(sheet).to_be_visible()
+        assert sheet.evaluate("n => n.scrollWidth <= n.clientWidth + 1")
+
+
+@pytest.mark.parametrize("section", ["2026-07", "archive"])
+@pytest.mark.parametrize("width,height", [(360, 852), (667, 375), (768, 1024)])
+def test_sort_menu_follows_enlarged_button_and_retains_choice(
+    motion_page: Page, site_server: str, section: str, width: int, height: int,
+) -> None:
+    page = motion_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(f"{site_server}/{section}/index.html")
+    expect(page.locator("html")).to_have_attribute("data-browse-hydrated", "true")
+    _set_type(page, 200)
+    trigger = page.locator("[data-sort-toggle]")
+    menu = page.locator("[data-sort-popover]")
+    fits = """() => {
+      const a = document.querySelector('[data-sort-toggle]').getBoundingClientRect();
+      const m = document.querySelector('[data-sort-popover]').getBoundingClientRect();
+      return m.height > 0 && m.left >= 0 && m.right <= innerWidth + 1
+        && m.top >= 0 && m.bottom <= innerHeight + 1
+        && (Math.abs(m.bottom - a.top + 6) <= 1 || Math.abs(m.top - a.bottom - 6) <= 1);
+    }"""
+    trigger.evaluate("n => n.scrollIntoView({block: 'center'})")
+    _set_type(page, 200)
+    trigger.press("Enter")
+    expect(menu).to_be_visible()
+    assert page.evaluate(fits)
+    page.keyboard.press("End")
+    last = menu.get_by_role("menuitemradio").last
+    expect(last).to_be_focused()
+    assert last.evaluate("""n => {
+        const r = n.getBoundingClientRect();
+        return n.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+    }""")
+    label = last.inner_text()
+    page.keyboard.press("Enter")
+    expect(trigger).to_be_focused()
+    expect(trigger).to_have_text(label)
+    trigger.press("Enter")
+    expect(last).to_be_focused()
+    _set_type(page, 175)
+    if menu.is_visible():
+        assert page.evaluate(fits)
+        page.keyboard.press("Escape")
+    trigger.click()
+    expect(menu).to_be_visible()
+    assert page.evaluate(fits)
+    expect(last).to_have_attribute("aria-checked", "true")
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()

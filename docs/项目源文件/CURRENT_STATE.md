@@ -1,5 +1,13 @@
 # Bangumi Side B 当前状态
 
+## Plan-97 · 放大字号后的浏览工具栏
+
+2026-12-19 · 源码 0.11.14 · [Issue #25](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/25)。接续 Plan-96 的 `cec39f1`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/50446020212)）。季度和档案工具栏按实际空间分行，排序菜单避开按钮，窄屏大字号卡片为评分留出位置。见[对照数据](体验升级路线.md#改版复测)。
+
+大字号专项 48 项、常规布局与筛选等 125 项、菜单与历史等 68 项、构建和版本 122 项、发布冒烟 21 项通过。完整 PWA 首轮 82 项通过，慢注册状态采样和设置页本机菜单等待各失败一次。测试服务器增加放行信号，保留 7 秒慢响应和菜单 2.2 秒时限，完整独立复测 84 项通过。菜单超时未再复现，原因尚未确定。分组有重叠。隔离站点使用 Chromium 与 WebKit，CSS 根字号模拟不等同于系统缩放或真机。未访问真实 Bangumi，未发布 Pages。最终提交与 CI 见 Issue 回执。
+
+下一步处理短横屏筛选。667×320、四边各 16px 模拟安全区、字号 200% 时，选项区只有约 45px 高，容不下 88px 高的选项。两引擎的季度和档案页滚到底仍点不到末项中心，上一版也能复现。
+
 ## Plan-96 · 详情封面与大图预览
 
 2026-12-19 · 源码 0.11.13 · [Issue #24](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/24)。接续 Plan-95 的 `3c0829e`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48965506079)）。只有成功加载原图后才能放大。缺图时保留静态占位，加载失败时提供原位重试。预览对话框复用原图，返回时恢复焦点。见[对照数据](体验升级路线.md#改版复测)。

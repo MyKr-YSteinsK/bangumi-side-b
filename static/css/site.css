@@ -102,7 +102,7 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
 .quarter-sheet[hidden] { display: none; }
 .quarter-sheet__head { align-items: center; display: flex; justify-content: space-between; margin-bottom: .6rem; }
 .quarter-sheet__close { background: transparent; border: 1px solid var(--border-default); border-radius: var(--radius-small); cursor: pointer; min-height: var(--control-height-compact); width: var(--control-height-compact); }
-.quarter-sheet__years { display: grid; gap: .55rem; }
+.quarter-sheet__years { container: seasons / inline-size; display: grid; gap: .55rem; }
 .quarter-sheet__year { align-items: center; display: grid; gap: .65rem; grid-template-columns: 4rem 1fr; }
 .quarter-sheet__year > strong { color: var(--ink-muted); font-family: var(--font-mono); font-size: .72rem; }
 .quarter-sheet__slots { display: grid; gap: .35rem; grid-template-columns: repeat(4, minmax(2.7rem, 1fr)); }
@@ -1027,7 +1027,11 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
   box-shadow: var(--shadow-popover);
   gap: .2rem;
   margin: 0;
-  max-width: min(18rem, calc(100vw - 1rem));
+  min-width: min(12rem, 100vw - 16px);
+  max-width: min(18rem, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: .35rem;
   position: fixed;
   z-index: var(--z-control-popover);
@@ -1483,6 +1487,37 @@ html { line-height: 1.65; }
   .workspace-panel__code { font: 500 .8125rem/1.5 var(--font-sans); letter-spacing: 0; }
 }
 
+/* Reflow against the space left by the sidebar and the reader's font size. */
+@container results (max-width: 20.5rem) {
+  .browser-controls { display: flex; flex-wrap: wrap; }
+  .browser-controls .mode-switch,
+  .browser-controls .search-field { flex: 1 0 100%; }
+  .browser-controls .mode-switch button { flex: 1 0 auto; }
+  .browser-controls .control-button { flex: 1 0 auto; }
+  .browser-controls .page-size { flex: 1 0 4.75rem; }
+  .page-size .select-control, .page-size .select-trigger { height: 100%; }
+  .browser-controls .view-switch { flex: 1 0 auto; }
+  .browser-controls .view-switch button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 .25rem;
+    width: auto;
+  }
+  .pager { flex-wrap: wrap; }
+  .pager button { min-width: 44px; }
+}
+@container results (max-width: 17rem) {
+  .result-list { grid-template-columns: minmax(0, 1fr); }
+  :where(html[data-browse-view-mode="list"]:not([data-browse-hydrated="true"]), [data-archive-app][data-view-mode="list"]) {
+    & .subject-row__open { grid-template-columns: max(52px, 2.25rem) minmax(0, 1fr); }
+    & .subject-row__cover { grid-area: 1 / 1; justify-self: center; align-self: start; }
+    & .subject-row__sequence { grid-area: 2 / 1; }
+    & .subject-row__content { grid-area: 1 / 2; }
+    & .subject-row__score { grid-area: 2 / 2; display: flex; gap: .5rem; }
+  }
+}
+
 /* An illustrated masthead shares the same reading edge as the covers. */
 .site-header { padding-top: var(--safe-area-top); }
 .site-header__brand, .brand, .site-nav, .quarter-nav__items, .quarter-nav__item {
@@ -1662,6 +1697,46 @@ html { line-height: 1.65; }
   .quarter-nav__item.is-current { padding: 0; }
   .quarter-nav__item strong { font-size: .75rem; }
   .browser-controls .control-button { font-size: .73rem; }
+}
+
+/* Keep the year and the current quarter intact as labels grow. */
+.site-nav a, .quarter-nav__item strong { white-space: nowrap; }
+.archive-intro--quarter, .archive-browser__toolbar, .archive-range__shortcuts { flex-wrap: wrap; }
+.archive-browser__scope { overflow-wrap: anywhere; }
+.archive-browser__toolbar { gap: .35rem .75rem; }
+.archive-browser__toolbar .mode-switch button { flex: 1 0 auto; }
+.archive-selector { container: scopes / inline-size; }
+.archive-selector .scope-tabs { max-width: 100%; }
+@container scopes (max-width: 16rem) {
+  .archive-quarter-grid { grid-template-columns: minmax(0, 1fr); }
+  .archive-year-row { grid-template-columns: minmax(0, 1fr); }
+  .archive-quarter-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .archive-range { grid-template-columns: auto minmax(0, 1fr); }
+  .archive-range input { width: 100%; min-width: 0; }
+  .archive-range__shortcuts button { flex: 1 0 auto; }
+}
+@container scopes (max-width: 13rem) {
+  .archive-selector .scope-tabs { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .archive-quarter-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 768px) {
+  .site-header__brand { flex-wrap: wrap; }
+}
+@media (max-width: 767px) {
+  .brand { min-height: 44px; }
+  .mobile-menu-toggle { flex: none; width: var(--control-height-touch); }
+  .quarter-nav__item { min-width: 44px; }
+  .site-header, .archive-selector, .archive-intro, .archive-browser__toolbar, .browser-controls, .pager {
+    --control-height-touch: max(44px, 1.75rem);
+  }
+  .site-header__brand { min-height: min(3.55rem, 72px); }
+  .quarter-nav__item, .quarter-sheet__slot, .quarter-sheet__close, .sort-popover button { min-height: max(44px, 1.75rem); }
+  .quarter-sheet__close { min-width: 44px; }
+}
+@container seasons (max-width: 17rem) {
+  .quarter-sheet__year { grid-template-columns: minmax(0, 1fr); }
+  .quarter-sheet__slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .quarter-sheet__slot { padding-inline: 0; }
 }
 
 /* Use the same light/dark decision as the pre-paint script and native controls. */

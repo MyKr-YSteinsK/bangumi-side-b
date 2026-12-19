@@ -62,6 +62,12 @@
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
+  function seasonLabel(quarter) {
+    const key = String(quarter || "");
+    const season = { "01": "冬", "04": "春", "07": "夏", "10": "秋" }[key.slice(-2)];
+    return season ? `${key.slice(0, 4)} ${season}季` : key;
+  }
+
   function formatRating(value) {
     if (value === null || value === undefined || value === "") return "—";
     const number = Number(value);
@@ -775,8 +781,8 @@
     return value === "continuing" ? "续播" : "首播";
   }
 
-  function sourceLabel(value) {
-    return value && value !== "unknown" ? value : "来源未知";
+  function sourceLabel(value, fallback = "来源未知") {
+    return value && value !== "unknown" && value !== "来源未知" ? value : fallback;
   }
 
   function recordsForMedia(records, media) {
@@ -1215,6 +1221,7 @@
     PAGE_SIZE_KEY,
     VIEW_MODE_KEY,
     normalize,
+    seasonLabel,
     formatRating,
     escapeHtml,
     hasEpisodeCount,
@@ -1837,13 +1844,16 @@
     let preview = null;
 
     // Preserve the same return button through loading, failure and retry.
-    function show(label, content) {
+    function show({ kind, quarter }, content) {
       closeLightbox();
       if (!body) {
         panel.innerHTML = `
           <div class="detail-head"><div class="detail-topbar" role="navigation" aria-label="详情导航">
             <button type="button" class="detail-close" data-detail-close aria-label="返回结果">
-              <span class="detail-close__icon" aria-hidden="true">←</span>
+              <svg class="detail-close__icon" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 4.5 7.5 12l7.5 7.5"/>
+              </svg>
               <span class="detail-close__back">返回结果</span>
             </button>
             <p class="detail-topbar__context"></p>
@@ -1854,14 +1864,21 @@
         context = panel.querySelector(".detail-topbar__context");
         body = panel.querySelector(".detail-body");
       }
-      context.textContent = label;
+      panel.style.removeProperty("--poster-tint");
+      context.textContent = kind;
+      if (quarter) {
+        const when = document.createElement("time");
+        when.dateTime = quarter;
+        when.textContent = window.BsbArchive.seasonLabel(quarter);
+        context.append(" ", when);
+      }
       body.innerHTML = content;
       panel.scrollTop = 0;
     }
 
     function labelFor(record) {
       const kind = record.media === "MOVIE" ? "剧场版 · 首映" : `TV · ${appearanceLabel(record.appearance)}`;
-      return record.quarter ? `${kind} · ${record.quarter}` : kind;
+      return { kind, quarter: record.quarter };
     }
 
     function closeLightbox() {
@@ -1920,16 +1937,22 @@
           button.setAttribute("aria-label", "查看封面");
           button.dataset.lightbox = "";
           button.onclick = () => openLightbox(record, button, image);
+          // The build samples the original once. Older quarters keep the season color.
+          const tint = record.cover_tint;
+          if (panel.contains(button) && !panel.hidden
+            && typeof tint === "string" && /^#[0-9a-f]{6}$/.test(tint)) {
+            panel.style.setProperty("--poster-tint", tint);
+          }
         };
         image.src = `../${cover}`;
       }
       load();
     }
 
-    function tags(title, values) {
+    function detailList(title, values, className) {
       if (!values.length) return "";
-      const items = values.map((value) => `<span class="tag">${esc(value)}</span>`).join("");
-      return `<section class="detail-section"><h3>${title}</h3><div class="detail-tags">${items}</div></section>`;
+      const items = values.map((value) => `<li>${esc(value)}</li>`).join("");
+      return `<section class="detail-section"><h3>${title}</h3><ul class="${className}" role="list">${items}</ul></section>`;
     }
 
     function showRecord(record) {
@@ -1955,29 +1978,31 @@
         ? '<span>暂无评分</span>'
         : `<strong class="detail-score" aria-label="评分 ${rating}">${rating}</strong>${count}`;
       const facts = [
-        record.air_date && ["播出日期", record.air_date],
+        record.air_date && [record.media === "MOVIE" ? "上映日" : "首播日", record.air_date],
         hasEpisodeCount(record.episode_count) && ["集数", `${record.episode_count} 话`],
-        ["来源", sourceLabel(record.source)],
+        ["来源", sourceLabel(record.source, "未知")],
         record.end_date && ["结束日期", record.end_date],
         record.premiere_quarter && record.premiere_quarter !== record.quarter
-          && ["首播季度", record.premiere_quarter],
+          && ["首播季度", window.BsbArchive.seasonLabel(record.premiere_quarter)],
       ].filter(Boolean).map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join("");
       const summary = record.display_summary || record.summary;
       const link = record.bangumi_url || ("https://" + "bgm.tv/subject/" + record.id);
       show(labelFor(record), `
         <div class="detail-hero">
-          ${poster}
           <div class="detail-titles">
             <h2>${esc(record.preferred_title)}</h2>
             ${original}
+          </div>
+          ${poster}
+          <div class="detail-info">
             <div class="detail-rating">${ratingLine}</div>
+            <dl class="detail-facts">${facts}</dl>
           </div>
         </div>
-        <dl class="detail-facts">${facts}</dl>
         ${summary ? `<section class="detail-section detail-summary"><h3>简介</h3><p>${esc(summary)}</p></section>` : ""}
-        ${tags("标签", record.allowed_tags)}
-        ${tags("别名", record.aliases)}
-        <p class="detail-footer"><span class="detail-id">SUBJECT / ${esc(record.id)}</span>
+        ${detailList("标签", record.allowed_tags, "detail-tags")}
+        ${detailList("别名", record.aliases, "detail-aliases")}
+        <p class="detail-footer"><span class="detail-id">条目 ${esc(record.id)}</span>
           <a class="text-link" href="${esc(link)}" target="_blank" rel="noreferrer">在 Bangumi 查看 ↗</a></p>`);
       if (cover) bindCover(record, cover, body.querySelector(".detail-cover-button"));
     }
@@ -2001,7 +2026,7 @@
     }
 
     function showMissing(occurrence, message) {
-      show(occurrence, `<section class="detail-notice"><h2>播出记录当前不可用</h2>
+      show({ kind: occurrence }, `<section class="detail-notice"><h2>播出记录当前不可用</h2>
         <p>${esc(message)} 请返回结果查看其他播出记录。</p></section>`);
     }
 
@@ -3774,7 +3799,7 @@
     const facts = document.createElement("span");
     facts.className = "subject-row__facts";
     facts.textContent = [
-      record.media,
+      record.media === "MOVIE" ? "剧场版" : record.media,
       archive.hasEpisodeCount(record.episode_count) ? `${record.episode_count}话` : "",
       archive.sourceLabel(record.source),
     ].filter(Boolean).join(" · ");
@@ -3791,9 +3816,7 @@
       compact.textContent = compactGridDate(record.air_date);
       when.append(full, compact);
     }
-    const quarter = record.quarter || "";
-    const season = { "01": "冬", "04": "春", "07": "夏", "10": "秋" }[quarter.slice(-2)];
-    const label = season ? `${quarter.slice(0, 4)} ${season}季` : quarter;
+    const label = archive.seasonLabel(record.quarter);
     if (label) {
       const occurrence = document.createElement("span");
       occurrence.className = "subject-row__season";
@@ -3801,9 +3824,10 @@
       when.append(occurrence);
     }
     if (when.childElementCount) metadata.append(when);
+    const dateLabel = record.media === "MOVIE" ? "上映" : "首播";
     button.setAttribute("aria-description", [
       label, record.appearance === "continuing" ? "续播" : "",
-      facts.textContent, record.air_date ? `首播 ${record.air_date}` : "",
+      facts.textContent, record.air_date ? `${dateLabel} ${record.air_date}` : "",
       original.textContent && original.textContent !== title.textContent ? `原名 ${original.textContent}` : "",
       article.dataset.score ? `${scoreLabel} 分` : "",
       article.dataset.score && votes ? `${votes}评分` : "",

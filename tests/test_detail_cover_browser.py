@@ -95,6 +95,8 @@ def test_failed_cover_retries_once_and_reuses_the_original(
             path=mobile_site / "covers/101.webp", headers={"Cache-Control": "no-store"}
         )
         expect(cover).to_have_accessible_name("查看封面")
+        prop = 'p => p.style.getPropertyValue("--poster-tint")'
+        assert panel.evaluate(prop) == "#8a3147"
         expect(cover).to_be_focused()
         assert _geometry(panel) == pytest.approx(initial, abs=1)
         cover.locator("img").evaluate("img => window.loadedCover = img")
@@ -158,6 +160,7 @@ def test_late_cover_cannot_own_another_record(
         expect(panel.locator("h2")).to_contain_text("303")
         expect(panel.locator(".detail-cover--missing")).to_be_visible()
         expect(panel.locator("img, [data-lightbox]")).to_have_count(0)
+        assert not panel.evaluate('p => p.style.getPropertyValue("--poster-tint")')
         assert page.url == other_url
         assert len(pending) == 1
         page.unroute(ORIGINAL)

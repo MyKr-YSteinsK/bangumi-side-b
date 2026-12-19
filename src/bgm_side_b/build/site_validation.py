@@ -13,6 +13,7 @@ from bgm_side_b.build.cover_preview import (
     ORIGINAL_COVER_PATH,
     PREVIEW_PATH,
     cover_preview_path,
+    valid_cover_tint,
     validate_preview_image,
 )
 from bgm_side_b.build.errors import BuildError
@@ -228,6 +229,10 @@ def _validate_quarter_items(
         if item.get("subject_id") in excluded_subject_ids:
             raise BuildError("blacklisted subject appears in site output")
         cover = item.get("cover_url")
+        if "cover_tint" in item and (
+            not isinstance(cover, str) or not valid_cover_tint(item["cover_tint"])
+        ):
+            raise BuildError("quarter cover tint is invalid")
         if isinstance(cover, str):
             relative = cover.split("?", 1)[0]
             if not has_path(relative):

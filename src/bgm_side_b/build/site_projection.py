@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
@@ -302,6 +303,7 @@ class SubjectProjection:
     quarter: str
     premiere_quarter: str | None
     bangumi_url: str
+    cover_tint: str | None = None
 
     def to_dict(self, *, list_tags: bool = False) -> dict[str, object]:
         tags = self.allowed_tags[:2] if list_tags else self.allowed_tags
@@ -320,6 +322,7 @@ class SubjectProjection:
             "allowed_tags": list(tags),
             "display_summary": self.display_summary,
             "cover_url": self.cover_url,
+            **({"cover_tint": self.cover_tint} if self.cover_tint else {}),
             "appearance_kind": self.appearance_kind,
             "quarter": self.quarter,
             "premiere_quarter": self.premiere_quarter,
@@ -403,6 +406,8 @@ def project_quarter(
     quarter: Quarter,
     tag_rules: TagRules,
     workspace_directory: Path,
+    *,
+    cover_tint: Callable[[CoverFact], str | None] | None = None,
 ) -> QuarterProjection:
     """Project the eligible appearances of one quarter."""
     grouped = facts.by_quarter.get(quarter, ())
@@ -426,6 +431,7 @@ def project_quarter(
                 workspace_directory,
                 premiere_by_subject[subject.subject_id],
                 warnings,
+                cover_tint,
             )
         )
     tv_premiere = _sorted_group(
@@ -534,6 +540,7 @@ def _project_subject(
     workspace_directory: Path,
     premiere_quarter: str | None,
     warnings: list[str],
+    cover_tint: Callable[[CoverFact], str | None] | None,
 ) -> SubjectProjection:
     original = _clean(subject.name_original)
     chinese = _clean(subject.name_cn)
@@ -566,6 +573,8 @@ def _project_subject(
         appearance.quarter.label,
         premiere_quarter,
         f"https://bgm.tv/subject/{subject.subject_id}",
+        cover_tint(subject.cover)
+        if cover_hash and subject.cover and cover_tint else None,
     )
 
 

@@ -1183,8 +1183,8 @@ def test_quarter_detail_movie_history_and_lightbox(
     assert detail_cover_url in requests
     detail = page.locator("[data-detail-panel]").inner_text()
     assert "续播" in detail
-    assert "2026-04" in detail
-    assert "2026-07" in detail
+    assert "2026 春季" in detail
+    assert "2026 夏季" in detail
     assert "结束日期" not in detail
 
     page.locator('[data-media-mode="movie"]').click()
@@ -1193,7 +1193,13 @@ def test_quarter_detail_movie_history_and_lightbox(
     assert "1 / 1" in page.locator("[data-results-summary]").inner_text()
     page.locator('[data-subject-id="202"] [data-open-subject]').click()
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
-    assert "剧场版 · 首映" in page.locator("[data-detail-panel]").inner_text()
+    movie = page.locator('[data-subject-id="202"]')
+    assert "剧场版" in movie.locator(".subject-row__facts").text_content()
+    trigger = movie.locator("[data-open-subject]")
+    assert "上映 " in trigger.get_attribute("aria-description")
+    panel = page.locator("[data-detail-panel]")
+    assert "剧场版 · 首映" in panel.inner_text()
+    assert "上映日" in panel.locator(".detail-facts").inner_text()
     page.locator("[data-detail-panel] [data-detail-close]").click()
     assert page.locator("[data-detail-panel]").is_hidden()
 
@@ -1559,7 +1565,7 @@ def test_archive_year_range_hash_and_same_origin_network(
     page.goto(f"{site_server}/archive/index.html?year=2026#bgm-101")
     page.wait_for_selector('[data-detail-panel]:not([hidden])')
     detail = page.locator("[data-detail-panel]").inner_text()
-    assert "2026-04" in detail
+    assert "2026 春季" in detail
     assert "TV · 首播" in detail
     assert all(url.startswith(site_server) for url in requests)
 
@@ -1772,13 +1778,13 @@ def test_archive_shared_url_restores_applied_state_scope_history_and_occurrence(
 
         page.goto(f"{base}/archive/index.html?year=2026#bgm-101")
         page.wait_for_selector('[data-detail-panel]:not([hidden])')
-        assert "2026-04" in page.locator("[data-detail-panel]").inner_text()
+        assert "2026 春季" in page.locator("[data-detail-panel]").inner_text()
         page.goto(
             f"{base}/archive/index.html?year=2026&occ=2026-07.continuing#bgm-101"
         )
         page.wait_for_selector('[data-detail-panel]:not([hidden])')
         detail = page.locator("[data-detail-panel]").inner_text()
-        assert "2026-07" in detail and "续播" in detail
+        assert "2026 夏季" in detail and "续播" in detail
         assert parse_qs(urlparse(page.url).query)["occ"] == ["2026-07.continuing"]
 
         page.goto(f"{base}/archive/index.html?year=2026&media=movie")
@@ -2610,7 +2616,10 @@ def test_mobile_scope_detail_and_filter_use_single_pane_workspace(
     assert workspace.bounding_box()["width"] >= layout.bounding_box()["width"] - 2
     topbar = page.locator("[data-detail-panel] .detail-topbar")
     assert topbar.get_attribute("aria-label") == "详情导航"
-    assert topbar.locator(".detail-close__icon").inner_text() == "←"
+    icon = topbar.locator("svg.detail-close__icon")
+    assert icon.get_attribute("aria-hidden") == "true"
+    assert icon.bounding_box()["width"] >= 20
+    assert topbar.get_by_role("button", name="返回结果").is_visible()
     assert topbar.locator(".detail-close__back").evaluate(
         "node => getComputedStyle(node).display"
     ) == "none"
@@ -3275,7 +3284,8 @@ def test_detail_omits_missing_facts_and_uses_safe_fallback_labels(
     page.locator('[data-subject-id="101"] [data-open-subject]').click()
     detail = page.locator("[data-detail-panel]")
     assert detail.locator(".detail-cover--missing").is_visible()
-    assert "来源未知" in detail.inner_text()
+    source = detail.locator(".detail-facts div").filter(has_text="来源")
+    assert source.locator("dd").inner_text() == "未知"
     assert "集数" not in detail.inner_text()
     assert detail.evaluate("node => node.scrollWidth <= node.clientWidth")
 
@@ -4696,7 +4706,7 @@ def test_archive_lazy_loads_and_reuses_selected_quarter_details(
 
     occurrences.nth(1).click()
     page.wait_for_function(
-        "document.querySelector('[data-detail-panel]')?.textContent.includes('2026-07')"
+        "document.querySelector('.detail-topbar__context time')?.dateTime === '2026-07'"
     )
     assert len(detail_requests()) == 2
     assert detail_requests()[1].endswith("/data/quarters/2026-07.json")

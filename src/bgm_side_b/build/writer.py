@@ -7,7 +7,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from bgm_side_b.build.fingerprint import BuildState
@@ -146,15 +146,10 @@ class IncrementalSiteWriter:
                 )
                 for path in sorted(plan.specs)
             }
-            final_state = BuildState(
-                state.schema,
-                state.shared,
-                state.quarters,
-                state.years,
-                state.archive,
-                final_artifacts,
-                state.quarter_status,
-                {
+            final_state = replace(
+                state,
+                artifacts=final_artifacts,
+                artifact_sizes={
                     path: int(size)
                     for path, size in final_sizes.items()
                     if size is not None

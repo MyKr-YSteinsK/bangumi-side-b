@@ -570,12 +570,16 @@ def test_subject_row_exposes_compact_archive_grid_metadata(
         1,
     )
 
-    assert f'class="subject-row__facts">{media} · {source}</span>' in row
+    media_label = "剧场版" if media == "MOVIE" else media
+    assert f'data-media="{media.lower()}"' in row
+    assert f'class="subject-row__facts">{media_label} · {source}</span>' in row
     assert f'class="subject-row__meta-full">{air_date}</span>' in row
     compact = f'class="subject-row__meta-grid" aria-hidden="true">{grid_date}</span>'
     assert compact in row
     assert 'class="subject-row__season">2026 夏季</span>' in row
-    assert f'aria-description="2026 夏季，{media} · {source}，首播 {air_date}"' in row
+    date_label = "上映" if media == "MOVIE" else "首播"
+    description = f"2026 夏季，{media_label} · {source}，{date_label} {air_date}"
+    assert f'aria-description="{description}"' in row
 
 
 def test_continuing_row_distinguishes_quarter_from_first_broadcast() -> None:
@@ -1466,9 +1470,9 @@ def test_narrow_build_projects_only_requested_quarter_when_last_good_exists(
     seen: list[tuple[str, ...]] = []
     original = builder._project_quarters
 
-    def spy(facts: object, labels: tuple[str, ...]):
+    def spy(facts: object, labels: tuple[str, ...], tints: cover_preview.CoverTints):
         seen.append(labels)
-        return original(facts, labels)
+        return original(facts, labels, tints)
 
     monkeypatch.setattr(builder, "_project_quarters", spy)
     builder.build(Quarter(2026, 7))

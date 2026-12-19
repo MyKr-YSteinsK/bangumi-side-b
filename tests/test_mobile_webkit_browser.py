@@ -338,7 +338,7 @@ def test_mobile_filter_forward_restores_ui_generated_detail_hash(
         "bsbDetailKey": detail_key,
     }
     assert page.locator("[data-detail-panel] .detail-id").inner_text() == (
-        "SUBJECT / 101"
+        "条目 101"
     )
 
     page.go_back()
@@ -422,7 +422,7 @@ def test_mobile_filter_forward_restores_ui_generated_detail_hash(
         "scrollTo": 0,
     }
     assert page.locator("[data-detail-panel] .detail-id").inner_text() == (
-        "SUBJECT / 101"
+        "条目 101"
     )
     assert root.locator("[data-filter-panel]").is_hidden()
     assert toggle.get_attribute("aria-expanded") == "false"

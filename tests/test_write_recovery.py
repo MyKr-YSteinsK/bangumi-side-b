@@ -25,7 +25,7 @@ from bgm_side_b.overrides import load_quarter_overrides
 from bgm_side_b.release.site_candidate import SiteCandidateError, validate_build_state
 from bgm_side_b.release.workflow import local_status
 from bgm_side_b.repository import SubjectRepository
-from bgm_side_b.write_recovery import pending_facts
+from bgm_side_b.write_recovery import RecoveryError, pending_facts, writer_lock
 from tests.release_fixture import ROOT, create_release_project, make_builder
 
 # The child signals only after the selected product-side operation. The parent
@@ -65,6 +65,18 @@ def stopped_at(root: Path, program: str) -> Iterator[subprocess.Popen]:
         child.kill()
         child.wait(timeout=15)
         child.stdout.close()
+        # A Windows venv launcher can exit before its interpreter releases the
+        # kernel lock. Wait for ownership, without retrying any recovery action.
+        if os.name == "nt":
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    with writer_lock(root / "workspace"):
+                        break
+                except RecoveryError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.01)
 
 
 @pytest.fixture

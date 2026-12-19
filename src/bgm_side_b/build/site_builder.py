@@ -26,6 +26,8 @@ from bgm_side_b.build.changelog import (
 )
 from bgm_side_b.build.cover_preview import (
     COVER_PREVIEW_RULE,
+    ORIGINAL_COVER_PATH,
+    CoverTints,
     cover_preview_bytes,
     cover_preview_path,
     cover_preview_rule_id,
@@ -189,7 +191,8 @@ class UnifiedSiteBuilder:
             retained_dependencies = retained_blocked | retained_scope
             retained = tuple(sorted(retained_dependencies))
             unmanaged = tuple(sorted(appearance_quarters - set(managed_quarters)))
-            quarter_projections = self._project_quarters(facts, projection_labels)
+            tints = CoverTints(previous.cover_tints if previous else {})
+            quarter_projections = self._project_quarters(facts, projection_labels, tints)
             years = self._project_years(quarter_projections)
             archive = project_archive_index(quarter_projections)
             sources = self._shared_assets()
@@ -250,6 +253,11 @@ class UnifiedSiteBuilder:
             )
             write_state = replace(
                 current,
+                cover_tints=tints.snapshot(
+                    spec.content_hash
+                    for path, spec in plan.specs.items()
+                    if spec.content_hash and ORIGINAL_COVER_PATH.fullmatch(path)
+                ),
                 artifacts={} if previous is None else previous.artifacts,
                 artifact_sizes={} if previous is None else previous.artifact_sizes,
             )
@@ -304,7 +312,7 @@ class UnifiedSiteBuilder:
             raise
 
     def _project_quarters(
-        self, facts: ArchiveFacts, eligible: tuple[str, ...]
+        self, facts: ArchiveFacts, eligible: tuple[str, ...], tints: CoverTints
     ) -> tuple[QuarterProjection, ...]:
         allowed = set(eligible)
         projections: list[QuarterProjection] = []
@@ -321,6 +329,7 @@ class UnifiedSiteBuilder:
                     quarter,
                     self.tag_rules,
                     self.workspace_directory,
+                    cover_tint=tints.resolve,
                 )
             )
         return tuple(projections)
@@ -1377,7 +1386,7 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
     )
     tags_html = "".join(f'<span class="tag">{html.escape(str(tag))}</span>' for tag in tags[:2])
     facts = " · ".join(filter(None, (
-        media,
+        "剧场版" if media == "MOVIE" else media,
         f"{value.get('episode_count')}话" if value.get("episode_count") else "",
         source_label,
     )))
@@ -1393,9 +1402,10 @@ def _subject_row(item: SubjectProjection | Mapping[str, object], sequence: int) 
         when += f'<span class="subject-row__season">{html.escape(label)}</span>'
     if when:
         when = f'<span class="subject-row__when">{when}</span>'
+    date_label = "上映" if media == "MOVIE" else "首播"
     description = "，".join(filter(None, (
         label, "续播" if appearance == "continuing" else "",
-        facts, f"首播 {air_date}" if air_date else "",
+        facts, f"{date_label} {air_date}" if air_date else "",
         f"原名 {original}" if original and original != preferred else "",
         f"{score_label} 分" if score is not None else "",
         f"{votes}评分" if votes and score is not None else "",

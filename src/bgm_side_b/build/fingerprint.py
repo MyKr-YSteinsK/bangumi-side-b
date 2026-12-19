@@ -31,6 +31,7 @@ class BuildState:
     artifacts: Mapping[str, str]
     quarter_status: Mapping[str, str] = field(default_factory=dict)
     artifact_sizes: Mapping[str, int] = field(default_factory=dict)
+    cover_tints: Mapping[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -42,6 +43,7 @@ class BuildState:
             "artifacts": dict(sorted(self.artifacts.items())),
             "quarter_status": dict(sorted(self.quarter_status.items())),
             "artifact_sizes": dict(sorted(self.artifact_sizes.items())),
+            "cover_tints": dict(sorted(self.cover_tints.items())),
         }
 
 
@@ -206,6 +208,7 @@ def read_build_state(path: Path) -> BuildState | None:
         artifacts,
         statuses or {label: "current" for label in quarters},
         sizes,
+        _string_map(value.get("cover_tints")) or {},
     )
 
 

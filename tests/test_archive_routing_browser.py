@@ -158,15 +158,21 @@ def test_archive_normalizes_sort_and_keeps_the_exact_shared_occurrence(
         )
         detail = page.locator("[data-detail-panel]")
         expect(detail).to_contain_text("续播")
-        expect(detail).to_contain_text("2026-07")
+        expect(detail.locator(".detail-topbar__context time")).to_have_attribute(
+            "datetime", "2026-07"
+        )
         params = parse_qs(urlsplit(page.url).query)
         assert params == {"year": ["2026"], "occ": ["2026-07.continuing"]}
         page.reload()
-        expect(detail).to_contain_text("2026-07")
+        expect(detail.locator(".detail-topbar__context time")).to_have_attribute(
+            "datetime", "2026-07"
+        )
         detail.get_by_role("button", name="返回结果").click()
         expect(page).to_have_url(f"{server}/archive/index.html?year=2026")
         page.goto(f"{server}/archive/index.html?year=2026#bgm-101")
-        expect(detail).to_contain_text("2026-04")
+        expect(detail.locator(".detail-topbar__context time")).to_have_attribute(
+            "datetime", "2026-04"
+        )
         assert parse_qs(urlsplit(page.url).query)["occ"] == ["2026-04.premiere"]
 
 

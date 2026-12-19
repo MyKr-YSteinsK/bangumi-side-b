@@ -1,6 +1,11 @@
 """Guard active documentation and source against retired archive behavior."""
 
+import os
+import re
+from collections.abc import Iterator
+from functools import cache
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).parents[1]
 PROJECT = ROOT / "docs" / "项目源文件"
@@ -279,3 +284,78 @@ def test_retired_template_and_frontend_artifacts_are_absent() -> None:
     assert all(not path.exists() for path in retired)
     assert not any(path.is_file() for path in (ROOT / "templates").rglob("*"))
     assert "Jinja2" not in _read(ROOT / "pyproject.toml")
+
+
+def _active_documents() -> Iterator[Path]:
+    yield from ROOT.glob("*.md")
+    for folder, dirs, files in os.walk(ROOT / "docs"):
+        if Path(folder) == ROOT / "docs":
+            dirs[:] = [name for name in dirs if name != "delete"]
+        for name in files:
+            if name.endswith(".md"):
+                yield Path(folder) / name
+
+
+@cache
+def _headings(path: Path) -> set[str]:
+    """Slugs for the ATX headings used in this repository."""
+    headings: set[str] = set()
+    for title in re.findall(r"^#{1,6} (.+)$", _read(path), re.M):
+        base = re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+        anchor = base
+        suffix = 0
+        while anchor in headings:
+            suffix += 1
+            anchor = f"{base}-{suffix}"
+        headings.add(anchor)
+    return headings
+
+
+def _missing_references(root: Path, source: Path) -> Iterator[str]:
+    text = _read(source)
+    for href in re.findall(r"!?\[[^\[\]]*\]\(([^() \n]+)\)", text):
+        url = urlsplit(href)
+        if url.scheme or url.netloc:
+            continue
+        path = source.parent / unquote(url.path) if url.path else source
+        target = path.resolve()
+        if (
+            not target.is_relative_to(root)
+            or not target.exists()
+            or (
+                url.fragment
+                and target.suffix == ".md"
+                and unquote(url.fragment) not in _headings(target)
+            )
+        ):
+            yield href
+
+    if source.name == "RUNBOOK.md":
+        for name in set(re.findall(r"\btests/test_[a-z0-9_]+\.py\b", text)):
+            if not (root / name).is_file():
+                yield name
+
+
+def test_active_documentation_links_and_regression_targets_resolve() -> None:
+    missing = [
+        (source.relative_to(ROOT), ref)
+        for source in _active_documents()
+        for ref in _missing_references(ROOT, source)
+    ]
+    assert not missing
+
+
+def test_detect_retired_headings_and_missing_test_targets(tmp_path: Path) -> None:
+    guide = tmp_path / "RUNBOOK.md"
+    (tmp_path / "状态.md").write_text("# 当前版本\n", encoding="utf-8")
+    guide.write_text(
+        "[在用](状态.md#当前版本) [旧章节](状态.md#旧版)\n"
+        "[缺页](missing.md) [远端](https://example.org/)\n"
+        "python -m pytest tests/test_retired.py\n",
+        encoding="utf-8",
+    )
+    assert set(_missing_references(tmp_path, guide)) == {
+        "状态.md#旧版",
+        "missing.md",
+        "tests/test_retired.py",
+    }

@@ -287,23 +287,35 @@
     }
   }
 
-  function anchorPopover(popover, anchor, close) {
+  function safeViewport() {
+    const style = getComputedStyle(document.documentElement);
+    const inset = (edge) => Math.max(8, parseFloat(style.getPropertyValue(`--safe-area-${edge}`)) || 0);
+    return {
+      top: inset("top"), right: window.innerWidth - inset("right"),
+      bottom: window.innerHeight - inset("bottom"), left: inset("left"),
+    };
+  }
+
+  function anchorPopover(popover, anchor, close, { matchWidth = false } = {}) {
     function place() {
       const rect = anchor.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= window.innerHeight || !rect.width) {
+      const bounds = safeViewport();
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom || !rect.width) {
         close(popover.contains(document.activeElement));
         return;
       }
-      const inset = 8;
       const gap = 6;
-      const above = rect.top - gap - inset;
-      const below = window.innerHeight - inset - gap - rect.bottom;
+      const above = rect.top - gap - bounds.top;
+      const below = bounds.bottom - gap - rect.bottom;
+      const available = bounds.right - bounds.left;
+      if (matchWidth) popover.style.width = `${Math.min(available, rect.width)}px`;
+      popover.style.setProperty("--popover-width", `${available}px`);
       const height = popover.scrollHeight + popover.offsetHeight - popover.clientHeight;
       const openBelow = below >= height || below >= above;
       const space = openBelow ? below : above;
       popover.style.maxHeight = `${Math.max(0, Math.floor(space))}px`;
       const width = popover.offsetWidth;
-      const left = Math.max(inset, Math.min(rect.right - width, window.innerWidth - width - inset));
+      const left = Math.max(bounds.left, Math.min(rect.right - width, bounds.right - width));
       const top = openBelow ? rect.bottom + gap : rect.top - gap - popover.offsetHeight;
       popover.style.left = `${Math.round(left)}px`;
       popover.style.top = `${Math.round(top)}px`;
@@ -316,10 +328,14 @@
     observer.observe(anchor);
     observer.observe(anchor.parentElement);
     window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, { passive: true });
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", place);
-      for (const name of ["left", "top", "max-height"]) popover.style.removeProperty(name);
+      window.removeEventListener("scroll", place);
+      for (const name of ["left", "top", "width", "max-height", "--popover-width"]) {
+        popover.style.removeProperty(name);
+      }
     };
   }
 
@@ -824,12 +840,12 @@
     }
   }
 
-  // A short touch landscape remains a sheet when a phone rotates.
-  const filterSheet = window.matchMedia(
-    "(max-width: 767px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)"
+  // Match the first-paint phone layout in site.css in both orientations.
+  const phoneLayout = window.matchMedia(
+    "(width < 768px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)"
   );
   function beginFilterDraft(state) {
-    state.filterDraft = filterSheet.matches ? {
+    state.filterDraft = phoneLayout.matches ? {
       query: state.query,
       filterOptionQuery: state.filterOptionQuery,
       filters: {
@@ -1134,14 +1150,15 @@
     const pager = root.querySelector("[data-pager]");
     const pane = root.querySelector(".master-pane");
     let signature = null;
-    return function renderPager(result) {
+    let last = null;
+    const compact = window.matchMedia("(width < 480px), (768px <= width < 960px)");
+    compact.addEventListener("change", () => renderPager(last));
+    function renderPager(result) {
       if (!pager) return;
-      const width = window.innerWidth;
       const { page: current, pageCount } = result || {};
-      const visible = pageCount > 1 && !(continuousOnPhone && width < 768);
-      // A tablet with a side panel has a similarly narrow results column.
-      const compact = width < 480 || (width >= 768 && width < 960);
-      const tokens = visible ? paginationTokens(current, pageCount, compact) : [];
+      last = { page: current, pageCount };
+      const visible = pageCount > 1 && !(continuousOnPhone && phoneLayout.matches);
+      const tokens = visible ? paginationTokens(current, pageCount, compact.matches) : [];
       const key = visible ? `${current}:${tokens.join(",")}` : "";
       if (key === signature) return;
       signature = key;
@@ -1187,7 +1204,8 @@
         pager.append(gap);
       }
       addButton(current + 1, "next");
-    };
+    }
+    return renderPager;
   }
 
   const api = Object.freeze({
@@ -1217,6 +1235,7 @@
     browseCoverPath,
     bindBrowseCover,
     anchorPopover,
+    safeViewport,
     releaseBrowsePrepaint,
     prefersReducedMotion,
     withResultMotion,
@@ -1236,7 +1255,7 @@
     recordsForMedia,
     availableFilterValues,
     filterOptionMetadata,
-    filterSheet,
+    phoneLayout,
     beginFilterDraft,
     commitFilterDraft,
     renderFilterEditor,
@@ -1404,8 +1423,18 @@
       syncActive();
     }
 
+    let releasePosition = null;
+    function escape(event) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      close({ restoreFocus: true });
+    }
+
     function close({ restoreFocus = false } = {}) {
       if (listbox.hidden) return;
+      document.removeEventListener("keydown", escape);
+      releasePosition?.();
+      releasePosition = null;
       listbox.hidden = true;
       trigger.setAttribute("aria-expanded", "false");
       if (restoreFocus) trigger.focus();
@@ -1414,8 +1443,13 @@
     function open() {
       if (!options.length) return;
       normalizeActiveIndex();
+      if (!listbox.hidden) return;
       listbox.hidden = false;
       trigger.setAttribute("aria-expanded", "true");
+      document.addEventListener("keydown", escape);
+      releasePosition = window.BsbArchive.anchorPopover(
+        listbox, trigger, () => close(), { matchWidth: true },
+      );
       activeIndex = Math.max(0, options.findIndex((option) => option.value === current));
       syncActive();
     }
@@ -1459,9 +1493,6 @@
         event.preventDefault();
         if (listbox.hidden) open();
         else if (options[activeIndex]) select(options[activeIndex].value);
-      } else if (event.key === "Escape" && !listbox.hidden) {
-        event.preventDefault();
-        close({ restoreFocus: true });
       } else if (event.key === "Tab") {
         close();
       }
@@ -1488,7 +1519,10 @@
       trigger,
       listbox,
       close,
-      destroy: () => document.removeEventListener("pointerdown", onPointerDown),
+      destroy() {
+        close();
+        document.removeEventListener("pointerdown", onPointerDown);
+      },
     };
   }
 
@@ -1527,38 +1561,25 @@
         menu.style.removeProperty(property);
       }
     };
-    const safeAreaInset = (property) => {
-      const value = Number.parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue(property),
-      );
-      return Number.isFinite(value) ? value : 0;
-    };
     const positionMenu = () => {
       if (!isOpen()) return;
       const anchor = menuToggle.getBoundingClientRect();
-      const viewportPadding = 8;
-      const leftPadding = Math.max(viewportPadding, safeAreaInset("--safe-area-left"));
-      const rightPadding = Math.max(viewportPadding, safeAreaInset("--safe-area-right"));
-      const topPadding = Math.max(viewportPadding, safeAreaInset("--safe-area-top"));
-      const bottomPadding = Math.max(viewportPadding, safeAreaInset("--safe-area-bottom"));
-      const maxWidth = Math.max(0, window.innerWidth - leftPadding - rightPadding);
-      const maxHeight = Math.max(0, window.innerHeight - topPadding - bottomPadding);
-      menu.style.maxWidth = `${Math.round(maxWidth)}px`;
-      menu.style.maxHeight = `${Math.round(maxHeight)}px`;
-      menu.style.width = `${Math.round(Math.min(menu.getBoundingClientRect().width, maxWidth))}px`;
-      const width = menu.getBoundingClientRect().width;
-      const left = Math.min(
-        Math.max(leftPadding, anchor.right - width),
-        Math.max(leftPadding, window.innerWidth - rightPadding - width),
-      );
+      const bounds = window.BsbArchive.safeViewport();
+      if (!anchor.width || anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) {
+        closeMenu();
+        return;
+      }
+      const gap = 8;
+      const width = bounds.right - bounds.left;
+      const below = bounds.bottom - anchor.bottom - gap;
+      const above = anchor.top - gap - bounds.top;
+      const down = below >= above;
+      menu.style.maxWidth = `${width}px`;
+      menu.style.maxHeight = `${Math.max(0, down ? below : above)}px`;
+      const rect = menu.getBoundingClientRect();
+      const left = Math.max(bounds.left, Math.min(anchor.right, bounds.right) - rect.width);
       menu.style.left = `${Math.round(left)}px`;
-      menu.style.right = "auto";
-      const height = menu.getBoundingClientRect().height;
-      const below = anchor.bottom + 8;
-      const top = below + height <= window.innerHeight - bottomPadding
-        ? below
-        : Math.max(topPadding, anchor.top - height - 8);
-      menu.style.top = `${Math.round(top)}px`;
+      menu.style.top = `${Math.round(down ? anchor.bottom + gap : anchor.top - gap - rect.height)}px`;
     };
     const closeCompetingSurfaces = () => {
       document.dispatchEvent(new Event("bsb-mobile-menu-open"));
@@ -1749,7 +1770,7 @@
       onComplete?.();
     };
     const onPointerDown = (event) => {
-      if (!isStandalone() || window.innerWidth >= 768 || panel.hidden || pointerId !== null
+      if (!isStandalone() || !window.BsbArchive.phoneLayout.matches || panel.hidden || pointerId !== null
         || (gestureState === "possible-drag" || gestureState === "dragging")
         || event.isPrimary === false) return;
       const edge = 32 + (parseFloat(getComputedStyle(document.documentElement)
@@ -1802,7 +1823,10 @@
     panel.addEventListener("pointerup", onPointerUp);
     panel.addEventListener("pointercancel", cancel);
     setState("idle");
-    return { cancel, lockBackground, unlockBackground };
+    function refreshLock() {
+      if (backgroundLock) backgroundLock.scrollTop = window.scrollY;
+    }
+    return { cancel, lockBackground, unlockBackground, refreshLock };
   }
 
   function createDetail(panel, closeDetail) {
@@ -1984,6 +2008,94 @@
     return { showRecord, showLoading, showError, showMissing, closeLightbox };
   }
 
+  // A record survives a change in column count. A scroll offset alone does not.
+  function trackPhonePosition(master, state, gesture) {
+    const { phoneLayout } = window.BsbArchive;
+    let width = window.innerWidth;
+    let phone = phoneLayout.matches;
+    let anchor = null;
+    let pending = 0;
+
+    function keep(row) {
+      const rect = row?.getBoundingClientRect();
+      anchor = window.scrollY > 0 && rect && rect.bottom > 0 && rect.top < window.innerHeight
+        ? { row, top: rect.top, scroll: window.scrollY }
+        : null;
+    }
+
+    function sample() {
+      if (pending || !phone || width !== window.innerWidth || master.inert) return;
+      if (window.scrollY <= 0) { anchor = null; return; }
+      if (anchor && Math.abs(anchor.scroll - window.scrollY) < 1) return;
+      if (window.scrollY + window.innerHeight >= document.scrollingElement.scrollHeight - 1) {
+        anchor = { end: true, scroll: window.scrollY };
+        return;
+      }
+      // Sample one column, not every row. The second point bridges grid gaps.
+      const x = master.getBoundingClientRect().left + 16;
+      const y = Math.min(110, window.innerHeight / 3);
+      const at = (line) => document.elementFromPoint(x, line)?.closest("[data-record-key]");
+      keep(at(y) || at(y + 24));
+    }
+
+    function place() {
+      if (!anchor || state.workspaceMode === "filter") return;
+      if (anchor.end) {
+        window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: "instant" });
+        anchor.scroll = window.scrollY;
+        return;
+      }
+      if (!master.contains(anchor.row)) { anchor = null; return; }
+      const rect = anchor.row.getBoundingClientRect();
+      if (!rect.height) { anchor = null; return; }
+      const top = Math.max(72 - rect.height, Math.min(anchor.top, window.innerHeight / 3));
+      const delta = rect.top - top;
+      if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: "instant" });
+      anchor.scroll = window.scrollY;
+      if (state.workspaceMode === "detail") {
+        state.listScrollTop = window.scrollY;
+        gesture.refreshLock();
+      }
+    }
+
+    function resize(event) {
+      const reflow = width !== window.innerWidth || event.type === "change";
+      width = window.innerWidth;
+      if (!phone || !phoneLayout.matches) anchor = null;
+      phone = phoneLayout.matches;
+      if (!reflow || !anchor) return;
+      settle(place);
+    }
+
+    // Both resize and history traversal may apply a later native scroll.
+    // Its temporary offset must not replace the record that we just restored.
+    function settle(apply) {
+      cancelAnimationFrame(pending);
+      apply();
+      pending = requestAnimationFrame(() => {
+        pending = 0;
+        apply();
+      });
+    }
+
+    window.addEventListener("scroll", sample, { passive: true });
+    window.addEventListener("resize", resize);
+    phoneLayout.addEventListener("change", resize);
+    // WebKit may coalesce several resizes into the original viewport width.
+    window.screen.orientation?.addEventListener("change", resize);
+    return {
+      restore() {
+        if (!phoneLayout.matches || !state.listScrollTop) return;
+        const target = state.listScrollTop;
+        settle(() => {
+          if (target !== window.scrollY) window.scrollTo({ top: target, behavior: "instant" });
+        });
+      },
+      detail() { keep(master.querySelector("[data-record-key].is-selected")); },
+      clear() { anchor = null; },
+    };
+  }
+
   // Both pages share the same workspace. Only its phone layout is modal.
   function createWorkspace(root, state, closeDetail, closeFilter, renderFilter) {
     const surface = root.querySelector("[data-workspace]");
@@ -1996,8 +2108,8 @@
     };
     const detail = createDetail(panels.detail, closeDetail);
     const gesture = bindDetailGesture({ root, panel: panels.detail, surface, onComplete: closeDetail });
-    const mobile = window.matchMedia("(max-width: 767px)");
-    const { filterSheet } = window.BsbArchive;
+    const { phoneLayout } = window.BsbArchive;
+    const position = trackPhonePosition(master, state, gesture);
     let modal = null;
     const background = new Set();
     let dismissReturn = null;
@@ -2044,8 +2156,7 @@
 
     function syncModal(suppressFocus = false) {
       const panel = panels[state.workspaceMode];
-      const useSheet = panel === panels.filter ? filterSheet.matches : mobile.matches;
-      const next = useSheet && panel !== panels.scope && !panel.inert ? panel : null;
+      const next = phoneLayout.matches && panel !== panels.scope && !panel.inert ? panel : null;
       if (next === modal) return;
       if (modal) {
         modal.removeAttribute("role");
@@ -2060,7 +2171,12 @@
       // The archive loader independently owns the busy/unavailable state.
       master.inert = panels.detail.inert || Boolean(modal);
       if (!modal) return;
-      if (modal === panels.detail) state.listScrollTop = window.scrollY;
+      if (modal === panels.detail) {
+        state.listScrollTop = window.scrollY;
+        position.detail();
+      } else {
+        position.clear();
+      }
       if (modal === panels.filter && !state.filterDraft) {
         window.BsbArchive.beginFilterDraft(state);
         renderFilter();
@@ -2092,6 +2208,7 @@
 
     function setAvailable(available) {
       if (!available) {
+        position.clear();
         dismissReturn?.();
         detail.closeLightbox();
       }
@@ -2127,10 +2244,9 @@
       }
     });
 
-    mobile.addEventListener("change", () => syncModal());
-    filterSheet.addEventListener("change", () => syncModal());
+    phoneLayout.addEventListener("change", () => syncModal());
     return {
-      renderVisibility, setAvailable, returnToRecord,
+      renderVisibility, setAvailable, returnToRecord, restoreListScroll: position.restore,
       detail,
     };
   }
@@ -2265,7 +2381,7 @@
   }
 
   function renderRows(result, { preserveUnmatchedOrder = false } = {}) {
-    const visibleRecords = window.innerWidth < 768 ? result.all : result.pageRecords;
+    const visibleRecords = archive.phoneLayout.matches ? result.all : result.pageRecords;
     const visible = new Set(visibleRecords.map((record) => record.key));
     const position = new Map(result.all.map((record, index) => [record.key, index + 1]));
     for (const section of sections) {
@@ -2330,7 +2446,7 @@
       const total = records.filter(
         (record) => record.media === (state.media === "movie" ? "MOVIE" : "TV"),
       ).length;
-      const text = window.innerWidth < 768
+      const text = archive.phoneLayout.matches
         ? `${result.total} / ${total} 部`
         : `${result.total} / ${total} 部 · 第 ${result.page} / ${result.pageCount} 页`;
       const label = phase === "loading" ? `${result.total} 部 · 正在读取详情…` : text;
@@ -2397,7 +2513,7 @@
   }
 
   function cancelMobileFilterForHistoryTraversal() {
-    if (!archive.filterSheet.matches || state.workspaceMode !== "filter") return false;
+    if (!archive.phoneLayout.matches || state.workspaceMode !== "filter") return false;
     discardFilterDraft();
     state.workspaceMode = "scope";
     workspace.renderVisibility();
@@ -2422,13 +2538,6 @@
     }
   }
 
-  function restoreListScroll(mobile = window.innerWidth < 768) {
-    if (!mobile || !state.listScrollTop) return;
-    const target = state.listScrollTop;
-    window.scrollTo({ top: target, behavior: "auto" });
-    requestAnimationFrame(() => window.scrollTo({ top: target, behavior: "auto" }));
-  }
-
   function closeFilterAndRestoreFocus(applyDraft = false) {
     archive.withResultMotion("filter", quarterRoot, () => {
       if (applyDraft && archive.commitFilterDraft(state, search)) {
@@ -2440,7 +2549,7 @@
       render();
     });
     quarterRoot.querySelector("[data-filter-toggle]")?.focus({ preventScroll: true });
-    restoreListScroll(archive.filterSheet.matches);
+    workspace.restoreListScroll();
   }
 
   function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
@@ -2483,7 +2592,7 @@
       if (previousSelection) updateRowSelection(previousSelection, false);
       workspace.renderVisibility();
       workspace.returnToRecord(rowByKey.get(recordKey));
-      restoreListScroll();
+      workspace.restoreListScroll();
       window.history.back();
       return;
     }
@@ -2491,7 +2600,7 @@
     if (previousSelection) updateRowSelection(previousSelection, false);
     workspace.renderVisibility();
     workspace.returnToRecord(rowByKey.get(recordKey));
-    restoreListScroll();
+    workspace.restoreListScroll();
   }
 
   function openHash({ suppressFocusAndScroll = false, preserveHistory = false } = {}) {
@@ -2502,13 +2611,10 @@
         clearSelection(false);
         updateRowSelection(previousKey, false);
         workspace.renderVisibility();
-        if (!suppressFocusAndScroll) {
-          workspace.returnToRecord(rowByKey.get(previousKey));
-          restoreListScroll();
-        }
+        if (!suppressFocusAndScroll) workspace.returnToRecord(rowByKey.get(previousKey));
       }
       if (!match && state.selectedOccurrence === null && !suppressFocusAndScroll) {
-        restoreListScroll();
+        workspace.restoreListScroll();
       }
       return;
     }
@@ -2652,7 +2758,7 @@
       if (state.workspaceMode === "filter") {
         closeFilterAndRestoreFocus(false);
       } else {
-        if (archive.filterSheet.matches) state.listScrollTop = window.scrollY;
+        if (archive.phoneLayout.matches) state.listScrollTop = window.scrollY;
         archive.beginFilterDraft(state);
         state.workspaceMode = "filter";
       }
@@ -2662,7 +2768,7 @@
     rows.forEach((row) => row.querySelector("[data-open-subject]")?.addEventListener("click", () => {
       selectRecord(recordByKey.get(row.dataset.recordKey));
     }));
-    window.addEventListener("resize", () => render());
+    archive.phoneLayout.addEventListener("change", () => render());
     window.addEventListener("popstate", () => {
       const filterClosed = cancelMobileFilterForHistoryTraversal();
       const pending = { url: window.location.href };
@@ -3882,13 +3988,6 @@
     }
   }
 
-  function restoreListScroll(mobile = window.innerWidth < 768) {
-    if (!mobile || !state.listScrollTop) return;
-    const target = state.listScrollTop;
-    window.scrollTo({ top: target, behavior: "auto" });
-    requestAnimationFrame(() => window.scrollTo({ top: target, behavior: "auto" }));
-  }
-
   function renderRows(result) {
     renderListSections(result);
     if (selectors.summary) {
@@ -3962,7 +4061,7 @@
   }
 
   function cancelMobileFilterForHistoryTraversal() {
-    if (!archive.filterSheet.matches || state.workspaceMode !== "filter") return false;
+    if (!archive.phoneLayout.matches || state.workspaceMode !== "filter") return false;
     discardFilterDraft();
     state.workspaceMode = "scope";
     workspace.renderVisibility();
@@ -3984,7 +4083,7 @@
       if (committed) writeArchiveUrl();
     });
     root.querySelector("[data-filter-toggle]")?.focus({ preventScroll: true });
-    restoreListScroll(archive.filterSheet.matches);
+    workspace.restoreListScroll();
   }
 
   function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
@@ -4057,8 +4156,8 @@
     if (previousSelection) updateRowSelection(previousSelection, false);
     workspace.renderVisibility();
     if (previousSelection) workspace.returnToRecord(rowByKey.get(previousSelection));
-    else if (window.innerWidth < 768) selectors.search?.focus({ preventScroll: true });
-    restoreListScroll();
+    else if (archive.phoneLayout.matches) selectors.search?.focus({ preventScroll: true });
+    workspace.restoreListScroll();
     if (goBack) window.history.back();
   }
 
@@ -4073,7 +4172,7 @@
         workspace.renderVisibility();
         if (!suppressFocusAndScroll) workspace.returnToRecord(rowByKey.get(previousKey));
       }
-      if (!suppressFocusAndScroll) restoreListScroll();
+      if (!suppressFocusAndScroll) workspace.restoreListScroll();
       return;
     }
     if (!records.length && !occurrence) return;
@@ -4210,7 +4309,7 @@
       closeSortPopover();
       if (state.workspaceMode === "filter") closeFilterAndRestoreFocus(false);
       else {
-        if (archive.filterSheet.matches) state.listScrollTop = window.scrollY;
+        if (archive.phoneLayout.matches) state.listScrollTop = window.scrollY;
         archive.beginFilterDraft(state);
         state.workspaceMode = "filter";
       }
@@ -4309,7 +4408,7 @@
       pendingPopstateHashchange = null;
       void openHash();
     });
-    window.addEventListener("resize", () => render());
+    archive.phoneLayout.addEventListener("change", () => render());
   }
 
   function setScopeRecords(scope, { records: nextRecords, coverage = null, issue = "" }) {

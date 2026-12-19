@@ -72,6 +72,13 @@ deduplicates equal hashes, and equal-hash resources in one quarter task share an
 in-flight fetch. A failed or interrupted update keeps the active version while
 its staging version is marked `UPDATE_INCOMPLETE`.
 
+The registration attempt owns queue recovery. It resumes pending work when
+ready and parks it if the worker is unavailable. The page load handler must
+not repeat the mutation after registration settles. A queue mutation that
+returns its original object skips persistence and broadcast. New states use
+a new object inside the same exclusive mutation lock. If parking fails during
+navigation, the registration error remains the reason shown in Settings.
+
 Settings exposes a retry action when Service Worker registration fails; it is
 hidden while registration is still in progress or when the browser does not
 support the required APIs. Quarter pages never retry registration directly: when

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Route, expect
 
+from tests.test_entry_recovery_browser import _route
 from tests.test_mobile_webkit_browser import mobile_site as mobile_site
 from tests.test_mobile_webkit_browser import motion_browser as motion_browser
 from tests.test_mobile_webkit_browser import motion_page as motion_page
@@ -24,7 +25,8 @@ def _open(page: Page, site: str, fragment: str = "") -> list[Route]:
     page.route(QUARTER, lambda route: requests.append(route))
     with page.expect_request(QUARTER):
         page.goto(f"{site}/2026-07/index.html{fragment}", wait_until="domcontentloaded")
-    assert re.search(r"2026-07\.json\?v=[0-9a-f]+$", requests[0].request.url)
+    first = _route(page, requests, 0)
+    assert re.search(r"2026-07\.json\?v=[0-9a-f]+$", first.request.url)
     return requests
 
 
@@ -93,7 +95,7 @@ def test_failed_direct_link_retries_or_discards_late_detail(
         page.keyboard.press("Escape")
         expect(page.locator(CARD)).to_be_focused()
         expect(page).to_have_url(original.split("#")[0])
-    requests[1].continue_()
+    _route(page, requests, 1).continue_()
     expect(page.locator("html")).to_have_attribute("data-browse-hydrated", "true")
     if exit_first:
         expect(detail).to_be_hidden()
@@ -154,7 +156,7 @@ def test_page_retry_preserves_static_browsing_and_current_choice(
     search.fill("202")
     page.locator('[data-subject-id="202"] [data-open-subject]').click()
     expect(detail).to_contain_text("中文 202")
-    requests[1].continue_()
+    _route(page, requests, 1).continue_()
     expect(detail.locator(".detail-hero h2")).to_have_text("中文 202")
     assert page.url.endswith("#bgm-202")
     assert len(requests) == 2

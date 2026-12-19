@@ -82,6 +82,8 @@ python -m venv .venv
 
 手机体验优先用 Chromium 和 WebKit 模拟 393×852、852×393，触摸、DPR 3。安全区按上右下左分别注入 59/0/34/0 和 0/59/21/59 CSS px，再缩短视口观察浏览器工具栏占用空间时的布局。此为测试输入。补测无安全区、普通桌面、减弱动态效果及放大字号，不能把这些结果写成实机数据。筛选回归见 `tests/test_filter_layout_browser.py`，包括横屏、旋转、搜索、末项触摸和双向 Tab。
 
+转屏位置回归见 `tests/test_phone_rotation_browser.py`。记录转动前后的播出键、原节点、可见结果数和相对视口的偏移。检查首卡时用视口内的坐标发送触摸，先确认打开详情时 `scrollY` 仍为 0。Playwright 的 `Locator.tap()` 可能在触摸前主动滚动，曾将年度首卡从 348px 移到 0px。另在启用动画时记录视图变化中的 `innerWidth`、文档宽度和页面底部距离，不能只在动画结束后取样。
+
 纯文档变更直接检查 UTF-8、路径和锚点、适用版本、Issue 入口及 `git diff --check`，按影响演练接手。提交前核对变更清单，以实际改动决定定向回归。产品、数据、构建、PWA 或发布受影响时继续执行相应验收。按 D-015、D-016、D-027 核对正常源码交付触发的 CI。
 
 ```powershell
@@ -109,6 +111,7 @@ python -m pytest -m release_smoke -q
 - 设置页初次出现范围控件时，离线能力仍可能处于注册中。单独测进度时可暂扣目录响应，待注册及启动队列写入完成后放行，确认下载按钮可用再操作。跟踪原按钮节点、焦点、选项展开状态和存储估算次数。冷启动另测目录先到的次序，在 `bsb:pwa-state` 事件中对照 capability、queue.json、controller-change 和实际启用状态。
 - 用 `python -m pytest tests/test_settings_recovery_browser.py tests/test_pwa_browser.py -k "settings or pause_resume_and_network_recovery" -q` 复查设置页。先让目录返回并展开范围，之后允许注册但暂扣季度读取，再发应用提示。下载按钮应在季度读取结束前启用，原范围菜单仍保持展开。反向测试先下载一个季度，再扣住目录响应，打开本机菜单后放行。重连场景中让任务在新的目录返回前完成。测本机失败的重试时，在按钮点击的捕获阶段才解除故障，避免后台通知提前完成恢复。
 - 用 `python -m pytest tests/test_update_notice_browser.py -q` 在双引擎注入更新信号，检查延迟、遮挡、命中、焦点与失败恢复。真实等待中的应用和已验证季度切换另跑 `tests/test_pwa_browser.py`。核对提示状态读取各节的 hidden 属性，操作前先打开页头入口。
+- WebKit 从设置快速重载或切页若报 `Context is stopped`，记录 `pageerror` 的名称和离页时尚未结束的 Cache 操作。Plan-100 复现 `Cache API operation failed` 时，空闲下载队列在 `pagehide` 前约 1ms 被写回。先跑 `python -m pytest tests/test_pwa_browser.py -k "registration_failure_with_unwritable or persisted_queue_waits"`，分别检查空队列零写入与未完成任务保全。不能靠忽略页面错误通过验收。
 - 用 `python -m pytest tests/test_settings_tasks_browser.py -q` 检查 48 季目录、较早的已下载季度、焦点、两季进度与失败详情。WebKit 中跨导航预写队列与启动恢复可能互相覆盖，显示层用一致的缓存读取样本。实际缓存读写由完整 PWA 组和独立回环下载验证。设置页还包含更新日志的小标题，定位主标题时同时限定一级和完整名称。
 - 季度弱网用 `python -m pytest tests/test_quarter_recovery_browser.py tests/test_quarter_arrival_browser.py -q`。扣住版本化 JSON 请求，再执行查询、改变窗口、切视图、打开作品或由直链进入。分别回放 503、损坏 JSON、错误季度、增减记录和重复标识。核对重试次数、选中项、返回焦点与再次到达的视图。改变检索样本的记录编号时，使用 `_route_quarter_rows` 同步生成静态行和 JSON，避免把故障样本当作正常分页数据。
 - 详情阅读的独立入口为 `python -m pytest tests/test_detail_reading_browser.py tests/test_mobile_focus_browser.py tests/test_appearance_browser.py -q`。长标题、连续字符串、标签与别名在 360、393、430、768、1440 宽度检查。每次验证返回栏可见、海报能移出、面板无横向溢出。档案先返回 503 再由测试放行回环请求，对照重试成功与等待中退出两条路径，核实选择、历史与详情缓存。

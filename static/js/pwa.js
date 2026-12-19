@@ -673,7 +673,11 @@
   function updateQueue(mutator) {
     return enqueueQueueMutation(async () => {
       const current = await readQueue();
-      const next = normalizeQueue(mutator(current));
+      // Returning the same queue means there is no state transition to
+      // persist. Avoid a redundant cache write and a cross-tab refresh.
+      const changed = mutator(current);
+      if (changed === current) return current;
+      const next = normalizeQueue(changed);
       await writeMeta(QUEUE_META, next);
       return next;
     });
@@ -2509,8 +2513,9 @@
     });
     window.addEventListener("load", async () => {
       handleQuarterUpdateMarker();
+      // Registration already restores or parks the queue. A second mutation
+      // can outlive this page and leak a rejected cache write on navigation.
       await getOrStartServiceWorkerRegistration().catch(() => null);
-      await restoreQueue();
       if (quarterPageLabel()) void checkQuarterFreshness();
       else void autoMaintainDownloadedQuarters();
     });

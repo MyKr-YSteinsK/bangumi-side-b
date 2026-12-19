@@ -975,6 +975,63 @@ def test_service_worker_registration_failure_keeps_online_page_and_blocks_downlo
     context.close()
 
 
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+@pytest.mark.parametrize("pending", [False, True])
+def test_registration_failure_with_unwritable_queue_ends_cleanly(
+    request: pytest.FixtureRequest, pwa_server: str, engine: str, pending: bool,
+) -> None:
+    browser: Browser = request.getfixturevalue(engine)
+    with browser.new_context(service_workers="block") as context:
+        page = context.new_page()
+        # Observe the actual async load handler through completion. The failed
+        # registration is visible before the attempt to park the queue ends.
+        page.add_init_script("""
+          window.startups = [];
+          window.queueWrites = 0;
+          const add = window.addEventListener;
+          window.addEventListener = function(type, fn, options) {
+            if (type !== 'load' || typeof fn !== 'function') {
+              return add.call(this, type, fn, options);
+            }
+            return add.call(this, type, function(event) {
+              const work = fn.call(this, event);
+              if (work?.then) window.startups.push(work);
+            }, options);
+          };
+          const put = Cache.prototype.put;
+          if (PENDING) {
+            // Seed this document's cache before the application's first read.
+            const key = new URL('../__bsb_meta__/queue.json', location.href);
+            const task = {schema: 2, generation: 'unfinished',
+              state: 'downloading', labels: ['2026-07']};
+            const seed = caches.open('bsb-meta-v2').then(cache =>
+              put.call(cache, new Request(key), new Response(JSON.stringify(task))));
+            const match = Cache.prototype.match;
+            Cache.prototype.match = async function(...args) {
+              await seed;
+              return match.apply(this, args);
+            };
+          }
+          Cache.prototype.put = function(key, value) {
+            if (!key.url?.endsWith('/__bsb_meta__/queue.json')) {
+              return put.call(this, key, value);
+            }
+            window.queueWrites++;
+            return Promise.reject(new DOMException('Context is stopped',
+                'Cache API operation failed'));
+          };
+        """.replace("PENDING", json.dumps(pending)))
+        page.goto(f"{pwa_server}/settings/index.html")
+        assert page.evaluate("window.startups.length") > 0
+        page.evaluate("Promise.all(window.startups)")
+        assert page.evaluate("window.queueWrites") == int(pending)
+        queue = page.evaluate("BsbPwa.currentQueue()")
+        assert queue["state"] == ("downloading" if pending else "idle")
+        assert queue["generation"] == ("unfinished" if pending else None)
+        assert page.evaluate("BsbPwa.capabilityState()") == "registration-failed"
+        page.get_by_text("注册失败", exact=True).wait_for(state="visible")
+
+
 def test_persisted_queue_waits_for_service_worker_after_registration_failure(
     chromium: Browser,
     pwa_server: str,

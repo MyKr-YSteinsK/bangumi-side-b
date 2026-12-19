@@ -76,12 +76,20 @@ def hit(page: Page, selector: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "width,height", [(360, 800), (393, 852), (852, 393), (1024, 768), (1280, 820)]
+    "width,height,percent", [
+        (320, 740, 200), (360, 800, 100), (360, 800, 125),
+        (393, 852, 100), (393, 852, 150), (393, 852, 200),
+        (852, 393, 100), (1024, 768, 100), (1280, 820, 100),
+    ],
 )
 def test_delayed_updates_do_not_cover_header_or_move_search(
-    tab: Page, site_server: str, width: int, height: int
+    tab: Page, site_server: str, width: int, height: int, percent: int,
 ) -> None:
     tab.set_viewport_size({"width": width, "height": height})
+    tab.add_init_script(
+        "document.addEventListener('DOMContentLoaded', () => "
+        f"document.documentElement.style.fontSize='{percent}%')"
+    )
     if width >= 768:
         tab.emulate_media(color_scheme="light", reduced_motion="no-preference")
     tab.goto(f"{site_server}/2026-07/index.html")
@@ -112,6 +120,15 @@ def test_delayed_updates_do_not_cover_header_or_move_search(
           r.bottom<=notice.top || r.top>=notice.bottom;
       });
     }""")
+    if width < 768:
+        expect(tab.get_by_role("link", name="Bangumi Side B")).to_be_visible()
+        assert tab.locator("[data-update-label]").evaluate("""el => {
+          const text = new Range();
+          text.selectNodeContents(el);
+          const tops = [...text.getClientRects()].map(rect => rect.top);
+          return Math.max(...tops) - Math.min(...tops) < 2;
+        }""")
+        hit(tab, ".brand")
     hit(tab, TOGGLE)
     toggle = tab.locator(TOGGLE)
     if width < 768:

@@ -69,6 +69,30 @@ def motion_page(motion_browser: Browser) -> Iterator[Page]:
         context.close()
 
 
+def phone_page(browser: Browser, width: int, height: int, scale: int) -> Page:
+    page = browser.new_page(
+        viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
+        device_scale_factor=3, service_workers="block", reduced_motion="reduce",
+        color_scheme="dark" if scale == 200 else "light",
+    )
+    page.set_default_timeout(8000)
+    page.add_init_script("""
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.documentElement.style;
+        style.fontSize = "SCALE%";
+        function insets() {
+          const values = innerWidth === 852 ? [0, 59, 21, 59]
+            : innerWidth === 393 ? [59, 0, 34, 0] : [16, 16, 16, 16];
+          ["top", "right", "bottom", "left"].forEach((side, i) =>
+            style.setProperty("--safe-area-" + side, values[i] + "px"));
+        }
+        insets();
+        addEventListener("resize", insets);
+      });
+    """.replace("SCALE", str(scale)))
+    return page
+
+
 def _open_quarter(page: Page, site_server: str) -> None:
     page.set_default_timeout(20000)
     page.set_default_navigation_timeout(20000)

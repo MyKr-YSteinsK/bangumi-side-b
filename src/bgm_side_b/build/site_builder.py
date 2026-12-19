@@ -1144,6 +1144,7 @@ def _changelog_items_html(items: tuple[ChangelogItem, ...]) -> str:
 
 
 def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
+    title = f"{html.escape(current[:4])} {_SEASONS[current[-2:]]}季"
     labels = tuple(sorted(set(available) | {current}))
     index = labels.index(current)
     previous = labels[index - 1] if index else None
@@ -1190,11 +1191,13 @@ def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
     return (
         '<nav class="quarter-nav" data-quarter-nav aria-label="季度快速切换">'
         '<div class="quarter-nav__items">'
-        f'{item(previous, "prev")}'
-        f'<button type="button" class="quarter-nav__item is-current" '
+        f'<h1 aria-label="{title}"><button type="button" class="quarter-nav__item is-current" '
+        f'aria-label="{title}，选择季度 {html.escape(current)}" '
         'data-quarter-selector aria-expanded="false" aria-controls="quarter-sheet">'
-        f'<strong>{html.escape(current)}</strong><span aria-hidden="true">⌄</span></button>'
-        f'{item(following, "next")}</div>'
+        f'<strong class="quarter-nav__season">{title}</strong>'
+        f'<strong class="quarter-nav__code">{html.escape(current)}</strong>'
+        '<span aria-hidden="true">⌄</span></button></h1>'
+        f'{item(previous, "prev")}{item(following, "next")}</div>'
         '<div class="quarter-sheet" id="quarter-sheet" data-quarter-sheet hidden '
         'role="dialog" aria-label="选择季度"><div class="quarter-sheet__head">'
         f'<strong>公开季度 · 当前 {html.escape(current)}</strong>'
@@ -1253,7 +1256,7 @@ def _quarter_html(
         f'data-count-tv="{counts["tv"]}" data-count-movie="{counts["movie"]}" '
         f'data-count-premiere="{counts["premiere"]}" data-count-continuing="{counts["continuing"]}">'
         '<section class="archive-intro archive-intro--quarter">'
-        f'{COAST}<div><h1>{label[:4]} 年 {season}季</h1>'
+        f'{COAST}<div><p class="quarter-caption" aria-hidden="true">{label[:4]} 年 {season}季</p>'
         f'<p class="archive-intro__summary">{int(label[-2:])} 月新番与续播 · 共 {counts["tv"] + counts["movie"]} 部</p></div>'
         + _quarter_navigation(quarter.quarter, available_quarters)
         + '</section>'
@@ -1480,7 +1483,8 @@ def _site_header(
         )
     return (
         '<header class="site-header"><div class="site-header__brand">'
-        f'<a class="brand" href="{html.escape(home_href, quote=True)}">{MARK}Bangumi Side B</a>'
+        f'<a class="brand" href="{html.escape(home_href, quote=True)}" aria-label="Bangumi Side B">'
+        f'{MARK}<span class="brand__name">Bangumi Side B</span></a>'
         f'{_update_notice()}'
         '<nav class="site-nav" aria-label="主导航">'
         f'<a href="{html.escape(home_href, quote=True)}"{current("QUARTER")}>季度</a>'

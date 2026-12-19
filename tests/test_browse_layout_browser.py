@@ -6,11 +6,12 @@ import json
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Browser, Page, Route, expect
 
 from tests.test_mobile_webkit_browser import mobile_site as mobile_site
 from tests.test_mobile_webkit_browser import motion_browser as motion_browser
 from tests.test_mobile_webkit_browser import motion_page as motion_page
+from tests.test_mobile_webkit_browser import phone_page
 from tests.test_mobile_webkit_browser import site_server as site_server
 
 pytestmark = [pytest.mark.browser, pytest.mark.deep_regression]
@@ -67,6 +68,77 @@ def _assert_toolbar(page: Page, width: int) -> None:
         "bar => [bar.scrollWidth, bar.clientWidth]"
     )
     assert content <= available + 1
+
+
+@pytest.mark.parametrize("section", ["2026-07", "archive"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_phone_first_paint_and_scope_navigation(
+    motion_browser: Browser, site_server: str, section: str, scheme: str,
+) -> None:
+    page = phone_page(motion_browser, 393, 852, 100)
+    page.emulate_media(color_scheme=scheme)
+    quarter = section != "archive"
+    held: list[Route] = []
+    data = "quarters/2026-07.json" if quarter else "archive-index.json"
+    page.route(f"**/data/{data}*", lambda route: held.append(route))
+    try:
+        with page.expect_request(f"**/data/{data}*"):
+            page.goto(
+                f"{site_server}/{section}/index.html", wait_until="domcontentloaded"
+            )
+        if quarter:
+            expect(page.locator("[data-results-summary]")).to_contain_text("正在读取")
+        else:
+            expect(page.locator("[data-archive-pending]")).to_be_visible()
+        assert len(held) == 1
+        layout = """() => {
+          const box = sel => document.querySelector(sel)?.getBoundingClientRect();
+          return [
+            box('h1').y, box('[data-search]').x, box('[data-search]').y,
+            box('[data-filter-toggle]').y, box('[data-results-summary]').y,
+            box('.subject-row:not([hidden])')?.y
+          ];
+        }"""
+        before = page.evaluate(layout)
+        held.pop().continue_()
+        page.wait_for_function(
+            "document.documentElement.dataset.browseHydrated === 'true'"
+        )
+        first = page.locator(".subject-row:visible").first
+        expect(first).to_be_visible()
+        after = page.evaluate(layout)
+        assert after[:-1] == pytest.approx(before[:-1], abs=1)
+        assert 59 < after[-1] <= (318 if quarter else 374)
+        if quarter:
+            assert after[-1] == pytest.approx(before[-1], abs=1)
+        _assert_toolbar(page, 393)
+        assert page.evaluate("""() => {
+          const field = document.querySelector("[data-search]");
+          const mode = document.querySelector(".mode-switch").getBoundingClientRect();
+          const input = field.getBoundingClientRect();
+          return parseFloat(getComputedStyle(field).fontSize) >= 16
+            && Math.abs(mode.top - input.top) <= 1 && mode.right < input.left
+            && document.querySelector(".brand").getBoundingClientRect().top >= 59;
+        }""")
+        if quarter:
+            title = page.get_by_role("heading", level=1, name="2026 夏季", exact=True)
+            selector = title.get_by_role("button", name="2026 夏季，选择季度 2026-07")
+            selector.tap()
+            expect(page.get_by_role("dialog", name="选择季度")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(selector).to_be_focused()
+            prev = page.get_by_role("link", name="上一季 2026-04")
+            expect(prev).to_have_attribute("href", "../2026-04/index.html")
+        else:
+            label = page.locator("[data-archive-scope-label]")
+            expect(label).to_have_text("YEAR / 2026")
+            page.get_by_role("tab", name="仅本机").tap()
+            expect(label).to_have_text("LOCAL / 仅本机可用")
+            assert label.evaluate("el => el.clientWidth > 1")
+            page.get_by_role("tab", name="年度").tap()
+            expect(label).to_have_text("YEAR / 2026")
+    finally:
+        page.context.close()
 
 
 @pytest.mark.parametrize("width,height", VIEWPORTS)
@@ -210,7 +282,7 @@ def test_archive_unrated_continuation_keeps_season_without_cover(
 
 # Zoom via the root font, independent of the viewport scale and pixel ratio.
 ENLARGED = (
-    (360, 125), (360, 150), (360, 200), (393, 150), (430, 150),
+    (320, 200), (360, 125), (360, 150), (360, 200), (393, 150), (393, 200), (430, 150),
     (667, 200), (768, 200), (1024, 150), (1280, 200),
 )
 

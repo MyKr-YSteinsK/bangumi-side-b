@@ -1435,12 +1435,11 @@ html { line-height: 1.65; }
   }
 }
 @media (max-width: 767px) {
-  .results-summary { font-size: .75rem; margin: .6rem 0; }
+  .results-summary { margin: 2px 0 8px; }
 
   .browser-controls [data-filter-toggle]::before { display: none; }
-  .browser-controls .control-button { font-size: .8125rem; }
   .browser-controls .mode-switch button { flex: 1 0 auto; }
-  .mode-switch, .view-switch, .scope-tabs { padding: .125rem; }
+  .mode-switch, .view-switch, .scope-tabs { padding: 2px; gap: 0; }
   .workspace-panel__code { font: 500 .8125rem/1.5 var(--font-sans); letter-spacing: 0; }
 }
 
@@ -1527,7 +1526,7 @@ html { line-height: 1.65; }
   max-width: 100%;
 }
 .archive-intro > div { position: relative; }
-.archive-intro h1 {
+.archive-intro h1, .quarter-caption {
   font-size: clamp(1.9rem, 2.5vw, 2.6rem);
   font-weight: 750;
   line-height: 1.25;
@@ -1536,6 +1535,8 @@ html { line-height: 1.65; }
 }
 .archive-intro__summary { color: var(--mast-text); font-size: .9rem; margin: .4rem 0 0; }
 .quarter-nav { position: relative; }
+.quarter-nav__items h1 { margin: 0; font-size: inherit; line-height: 1.25; }
+.quarter-nav__season { display: none; }
 .quarter-nav__items {
   background: var(--surface);
   border-radius: .85rem;
@@ -1558,6 +1559,7 @@ html { line-height: 1.65; }
 .quarter-nav__item.is-disabled { color: #adb2bf; }
 .quarter-nav__item:not(.is-disabled):is(:hover, :focus-visible) { color: var(--accent-ink); background: var(--surface-selected); }
 @media (min-width: 768px) {
+  .quarter-nav__item[data-quarter-prev] { order: -1; }
   .quarter-nav .quarter-sheet {
     left: 0;
     max-height: 60dvh;
@@ -1597,10 +1599,34 @@ html { line-height: 1.65; }
 }
 @media (max-width: 767px) {
   .site-nav { display: none; }
-  .site-header { padding-inline: .9rem; padding-top: var(--safe-area-top); }
-  .site-header__brand { min-height: 3.55rem; }
-  .brand { font-size: 1.125rem; gap: .45rem; }
-  .mobile-menu-toggle { background: var(--surface-subtle); border: 0; border-radius: 50%; justify-content: center; padding: 0; width: 44px; }
+  .site-header { padding-inline: .9rem; }
+  .site-header .brand {
+    font-size: 1.125rem;
+    gap: .45rem;
+    min-width: 44px;
+    min-height: 44px;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .site-header__brand { container: masthead / inline-size; }
+  .site-header .brand__mark { width: min(1.65em, 36px); flex: none; }
+  @container masthead (width < 20rem) {
+    .site-header__brand:has(.pwa-update-notice:not([hidden])) .brand__name,
+    [data-update-toggle] svg { display: none; }
+    [data-update-toggle] { padding-inline: .45rem; white-space: nowrap; }
+  }
+  @container masthead (width < 12.75rem) {
+    .brand__name { display: none; }
+  }
+  .mobile-menu-toggle {
+    background: var(--surface-subtle);
+    border: 0;
+    border-radius: 50%;
+    flex: none;
+    justify-content: center;
+    padding: 0;
+    width: var(--control-height-touch);
+  }
   .archive-intro {
     border-radius: .9rem;
     gap: .75rem;
@@ -1609,21 +1635,104 @@ html { line-height: 1.65; }
     padding: .75rem 1rem;
   }
   .archive-intro h1 { font-size: 1.42rem; }
-  .archive-intro__summary { display: none; }
-  .quarter-page .archive-intro { align-items: flex-start; gap: .35rem; flex-direction: column; padding: .6rem .8rem; }
-  .archive-intro .coast { border-radius: 0 .9rem .9rem 0; width: min(80%, 23rem); mask-image: linear-gradient(to right, transparent 5%, black 40%); }
-  .quarter-page .archive-intro .coast { width: min(88%, 29rem); mask-image: linear-gradient(to right, transparent 15%, black 55%); }
-  .archive-intro h1 { text-shadow: 0 1px 5px var(--mast); }
-  .quarter-nav__items { border-radius: .7rem; }
-  .quarter-page .archive-intro h1 { font-size: clamp(1.125rem, 5.2vw, 1.4rem); }
+  .archive-intro__summary, .archive-intro--quarter > div { display: none; }
+  .settings-page .archive-intro .coast {
+    border-radius: 0 .9rem .9rem 0;
+    width: min(80%, 23rem);
+    mask-image: linear-gradient(to right, transparent 5%, black 40%);
+  }
+  .settings-page .archive-intro h1 { text-shadow: 0 1px 5px var(--mast); }
 
-  .quarter-nav { margin-left: 0; }
-  .quarter-nav__items { padding: 0; }
-  .quarter-nav__item.is-current { gap: .15rem; padding: 0 .3rem; }
-  .quarter-nav__item strong { font-size: .8125rem; }
-  .quarter-nav__item.is-current span { font-size: .8125rem; }
-  .quarter-nav__item { line-height: 1; }
-  .archive-selector { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .7rem; }
+  /* One landscape behind the brand and the active library, clear of the title. */
+  body:is([data-page="quarter"], [data-page="archive"]) {
+    --phone-edge: clamp(12px, 3.6vw, 20px);
+    --phone-brand: max(50px, 2.5rem);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--mast) 60%, var(--surface-page)),
+                                var(--surface-page) calc(var(--safe-area-top) + 120px));
+  }
+  body:is([data-page="quarter"], [data-page="archive"]) .site-header,
+  [data-archive-app] { padding-inline: var(--phone-edge); }
+  body:is([data-page="quarter"], [data-page="archive"]) .site-header__brand {
+    min-height: var(--phone-brand);
+    z-index: 2;
+  }
+  body:is([data-page="quarter"], [data-page="archive"]) .mobile-menu-toggle {
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    color: var(--ink);
+  }
+  [data-archive-app] .archive-intro {
+    background: none;
+    min-height: 50px;
+    margin-bottom: 6px;
+    padding: 0;
+  }
+  [data-archive-app] .archive-intro h1 { font-size: 1.65rem; }
+  [data-archive-app] .archive-intro .coast {
+    top: auto;
+    bottom: 0;
+    right: calc(-1 * var(--phone-edge));
+    width: min(80vw, 26rem);
+    max-width: none;
+    height: min(150px, 100% + var(--phone-brand) + var(--safe-area-top));
+    border-radius: 0;
+    /* Fade earlier as the brand gets wider at larger text sizes. */
+    --fade-start: clamp(31%, 11.25rem + 100% - 100vw, 76%);
+    mask-image: linear-gradient(to right, transparent var(--fade-start), black max(68%, var(--fade-start) + 24%)),
+                linear-gradient(transparent, black 26%, black 69%, transparent 98%);
+    mask-composite: intersect;
+  }
+
+  [data-archive-app] .coast .sun { cx: 353px; cy: 49px; r: 26px; }
+
+  .quarter-nav { width: 100%; min-width: 0; }
+  .quarter-nav__items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    background: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  .quarter-nav__items h1 { justify-self: start; min-width: 0; }
+  .quarter-nav__item.is-current {
+    font: inherit;
+    max-width: 100%;
+    padding: 0 12px 0 0;
+    gap: .4rem;
+    letter-spacing: -.045em;
+    text-align: left;
+  }
+  .quarter-nav__item .quarter-nav__season {
+    display: block;
+    font: inherit;
+    white-space: normal;
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .quarter-nav__code { display: none; }
+  .quarter-nav__item.is-current span,
+  .quarter-nav__item:not(.is-current)::before {
+    content: "";
+    flex: none;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    font-size: 0;
+    width: 10px;
+    height: 10px;
+    transform: rotate(-45deg);
+  }
+  .quarter-nav__item.is-current span { transform: translateY(-2px) rotate(45deg); }
+  .quarter-nav__item:not(.is-current) {
+    font-size: 0;
+    border-radius: 24px 0 0 24px;
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+  }
+  .quarter-nav__item[data-quarter-prev]::before { transform: rotate(135deg); }
+  .quarter-nav__item[data-quarter-next] { border-radius: 0 24px 24px 0; }
+  .quarter-nav__item.is-disabled { color: color-mix(in srgb, var(--ink-muted) 55%, transparent); }
+
+
+  .archive-selector { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 7px; }
   .archive-selector__panel { flex: 1 1 100%; }
   .archive-selector .scope-tabs { flex: 1 0 auto; width: auto; }
   .archive-selector .scope-tabs button { flex: 1 0 auto; min-width: 44px; padding: 0 .28rem; }
@@ -1642,20 +1751,85 @@ html { line-height: 1.65; }
   .quarter-page .view-switch { grid-column: 3; grid-row: 2; }
   .archive-page .browser-controls { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .archive-page .search-field { grid-column: 1 / -1; }
-  .browser-controls { gap: .375rem; }
+  .browser-controls { gap: 2px .375rem; }
   .browser-controls .control-button { min-width: 44px; padding: 0 .35rem; }
   .browser-controls .page-size .select-trigger { padding-left: .55rem; }
-  .browser-controls .view-switch button { min-height: 44px; width: 44px; }
+  .browser-controls .view-switch button {
+    min-height: var(--control-height-touch);
+    min-width: var(--control-height-touch);
+    width: var(--control-height-touch);
+  }
   .browser-controls [data-sort-toggle] { overflow-wrap: anywhere; }
   .mode-switch button { min-width: 44px; padding: 0 .5rem; }
-}
-@media (max-width: 359px) {
-  .quarter-page .archive-intro { padding-inline: .6rem; gap: .25rem; }
-  .quarter-nav__item.is-current { padding: 0; }
-  .quarter-nav__item strong { font-size: .75rem; }
-  .browser-controls .control-button { font-size: .73rem; }
-}
 
+  /* In year view the year is already shown in the selector. Keep the scope
+     in the reading order, and share the first row when the search box fits. */
+  .archive-browser { position: relative; container: library / inline-size; }
+  .archive-page:has([data-scope-choice="year"][aria-selected="true"]) {
+    & .archive-browser__scope {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    @container library (width > 20.5rem) {
+      & .archive-browser__toolbar {
+        position: absolute;
+        z-index: 1;
+        width: 7.25rem;
+        margin: 0;
+      }
+      & .archive-browser__toolbar .mode-switch { width: 100%; }
+      & .search-field { margin-left: calc(7.25rem + 6px); }
+    }
+  }
+  .archive-selector .scope-tabs { border-radius: 24px; }
+  .archive-selector .scope-tabs button { border-radius: 22px; }
+  .archive-selector .select-trigger {
+    background-color: var(--surface-subtle);
+    border-color: transparent;
+    border-radius: 24px;
+    min-height: max(48px, 1.75rem);
+  }
+  .mode-switch { border-radius: 16px; }
+  .mode-switch button { border-radius: 14px; }
+  .browser-controls .search-field input {
+    background: var(--surface-subtle);
+    border-color: transparent;
+    border-radius: 16px;
+    font-size: max(16px, 1rem);
+    min-height: max(48px, 1.75rem);
+  }
+  .browser-controls .search-field input:focus { border-color: var(--focus); background: var(--surface); }
+  .browser-controls .control-button, .browser-controls .page-size .select-trigger {
+    background: transparent;
+    border-color: transparent;
+    font-size: .9rem;
+    font-weight: 570;
+    gap: .45rem;
+  }
+  .browser-controls .page-size .select-trigger { height: 100%; }
+  .browser-controls .view-switch { background: transparent; padding-inline: 0; justify-self: end; }
+  .browser-controls .view-switch button { border-radius: 24px; }
+  .browser-controls .view-switch button[aria-pressed="true"] { background: var(--surface-subtle); box-shadow: none; }
+  .browser-controls .view-switch svg { width: min(1.25rem, 30px); height: min(1.25rem, 30px); }
+  .browser-controls :is(.control-button, .select-trigger):is([aria-expanded="true"], :active) {
+    background: var(--surface-selected);
+    color: var(--accent-ink);
+  }
+  .browser-controls [data-filter-toggle] { padding-inline: 0; }
+  .quarter-page .browser-controls [data-filter-toggle] { justify-content: start; padding-left: .45rem; }
+  .quarter-page .browser-controls [data-filter-toggle]::before { display: block; }
+  .quarter-page [data-sort-toggle]::after {
+    content: "";
+    width: .35rem;
+    height: .35rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+}
 /* Keep the year and the current quarter intact as labels grow. */
 .site-nav a, .quarter-nav__item strong { white-space: nowrap; }
 .archive-intro--quarter, .archive-browser__toolbar, .archive-range__shortcuts { flex-wrap: wrap; }
@@ -1680,8 +1854,6 @@ html { line-height: 1.65; }
   .site-header__brand { flex-wrap: wrap; }
 }
 @media (max-width: 767px) {
-  .brand { min-height: 44px; }
-  .mobile-menu-toggle { flex: none; width: var(--control-height-touch); }
   .quarter-nav__item { min-width: 44px; }
   .site-header, .archive-selector, .archive-intro, .archive-browser__toolbar, .browser-controls, .pager {
     --control-height-touch: max(44px, 1.75rem);

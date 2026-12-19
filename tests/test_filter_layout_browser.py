@@ -12,6 +12,7 @@ from playwright.sync_api import Browser, Locator, Page, expect
 from tests.test_mobile_webkit_browser import mobile_site as mobile_site
 from tests.test_mobile_webkit_browser import motion_browser as motion_browser
 from tests.test_mobile_webkit_browser import motion_page as motion_page
+from tests.test_mobile_webkit_browser import phone_page
 from tests.test_mobile_webkit_browser import site_server as site_server
 
 pytestmark = [pytest.mark.browser, pytest.mark.deep_regression]
@@ -228,30 +229,6 @@ def test_option_search_stays_put_and_explains_empty_groups(
     expect(panel.locator(APPLY)).to_have_text(count)
 
 
-def _phone(browser: Browser, width: int, height: int, scale: int) -> Page:
-    page = browser.new_page(
-        viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
-        device_scale_factor=3, service_workers="block", reduced_motion="reduce",
-        color_scheme="dark" if scale == 200 else "light",
-    )
-    page.set_default_timeout(8000)
-    page.add_init_script("""
-      document.addEventListener("DOMContentLoaded", () => {
-        const style = document.documentElement.style;
-        style.fontSize = "SCALE%";
-        function insets() {
-          const values = innerWidth === 852 ? [0, 59, 21, 59]
-            : innerWidth === 393 ? [59, 0, 34, 0] : [16, 16, 16, 16];
-          ["top", "right", "bottom", "left"].forEach((side, i) =>
-            style.setProperty("--safe-area-" + side, values[i] + "px"));
-        }
-        insets();
-        addEventListener("resize", insets);
-      });
-    """.replace("SCALE", str(scale)))
-    return page
-
-
 @pytest.mark.parametrize(
     ("width", "height", "scale"),
     [
@@ -263,7 +240,7 @@ def test_short_filter_keeps_actions_and_last_choice_tappable(
     motion_browser: Browser, mobile_site: Path, site_server: str,
     width: int, height: int, scale: int,
 ) -> None:
-    page = _phone(motion_browser, width, height, scale)
+    page = phone_page(motion_browser, width, height, scale)
     try:
         panel = _open_long(page, mobile_site, site_server, wrap=False)
         expect(panel).to_have_attribute("aria-modal", "true")
@@ -323,7 +300,7 @@ def test_short_filter_keeps_actions_and_last_choice_tappable(
 def test_phone_rotation_preserves_draft_until_apply_or_cancel(
     motion_browser: Browser, mobile_site: Path, site_server: str, section: str,
 ) -> None:
-    page = _phone(motion_browser, 393, 852, 100)
+    page = phone_page(motion_browser, 393, 852, 100)
     try:
         if section == "archive":
             panel = _open_long(page, mobile_site, site_server)

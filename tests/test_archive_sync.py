@@ -22,6 +22,7 @@ from bgm_side_b.admission import (
 )
 from bgm_side_b.api import ApiTag, BangumiApiError, ImageResponse, SubjectDetail
 from bgm_side_b.archive_config import (
+    APPROVED_LOW_RATING_EXEMPT_SUBJECT_IDS,
     ArchiveSyncSettings,
     add_auto_excluded_subject,
     load_archive_source_rules,
@@ -411,7 +412,9 @@ def test_approved_low_rating_exemption_only_removes_the_rating_gate(
     assert result.accepted_movie == 1
     assert repository.get_subject_facts(subject_id) is not None
     settings = load_archive_sync_settings(settings_path)
-    assert settings.low_rating_exempt_subject_ids == frozenset({subject_id})
+    assert settings.low_rating_exempt_subject_ids == (
+        APPROVED_LOW_RATING_EXEMPT_SUBJECT_IDS
+    )
     assert subject_id not in settings.auto_excluded_subject_ids
 
 
@@ -491,11 +494,11 @@ def test_low_rating_exemption_keeps_current_japanese_ambiguity_as_review(
     ).auto_excluded_subject_ids
 
 
+@pytest.mark.parametrize("subject_id", sorted(APPROVED_LOW_RATING_EXEMPT_SUBJECT_IDS))
 def test_low_rating_exemption_restores_a_rediscovered_old_auto_entry(
-    tmp_path: Path,
+    tmp_path: Path, subject_id: int,
 ) -> None:
     settings_path = _auto_settings_path(tmp_path)
-    subject_id = 501729
     add_auto_excluded_subject(settings_path, subject_id, name_cn="旧自动项")
     api = FakeApi(
         {
@@ -523,7 +526,9 @@ def test_low_rating_exemption_restores_a_rediscovered_old_auto_entry(
     assert result.accepted_movie == 1
     assert repository.get_subject_facts(subject_id) is not None
     settings = load_archive_sync_settings(settings_path)
-    assert settings.low_rating_exempt_subject_ids == frozenset({subject_id})
+    assert settings.low_rating_exempt_subject_ids == (
+        APPROVED_LOW_RATING_EXEMPT_SUBJECT_IDS
+    )
     assert subject_id not in settings.auto_excluded_subject_ids
 
 

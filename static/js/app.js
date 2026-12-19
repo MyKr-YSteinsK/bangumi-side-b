@@ -824,10 +824,12 @@
     }
   }
 
-  // The mobile sheet edits all result criteria together. Desktop controls
-  // continue to edit the applied state immediately.
+  // A short touch landscape remains a sheet when a phone rotates.
+  const filterSheet = window.matchMedia(
+    "(max-width: 767px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)"
+  );
   function beginFilterDraft(state) {
-    state.filterDraft = window.innerWidth < 768 ? {
+    state.filterDraft = filterSheet.matches ? {
       query: state.query,
       filterOptionQuery: state.filterOptionQuery,
       filters: {
@@ -1234,6 +1236,7 @@
     recordsForMedia,
     availableFilterValues,
     filterOptionMetadata,
+    filterSheet,
     beginFilterDraft,
     commitFilterDraft,
     renderFilterEditor,
@@ -1994,6 +1997,7 @@
     const detail = createDetail(panels.detail, closeDetail);
     const gesture = bindDetailGesture({ root, panel: panels.detail, surface, onComplete: closeDetail });
     const mobile = window.matchMedia("(max-width: 767px)");
+    const { filterSheet } = window.BsbArchive;
     let modal = null;
     const background = new Set();
     let dismissReturn = null;
@@ -2040,7 +2044,8 @@
 
     function syncModal(suppressFocus = false) {
       const panel = panels[state.workspaceMode];
-      const next = mobile.matches && panel !== panels.scope && !panel.inert ? panel : null;
+      const useSheet = panel === panels.filter ? filterSheet.matches : mobile.matches;
+      const next = useSheet && panel !== panels.scope && !panel.inert ? panel : null;
       if (next === modal) return;
       if (modal) {
         modal.removeAttribute("role");
@@ -2061,9 +2066,10 @@
         renderFilter();
       }
       isolateBackground();
-      gesture.lockBackground();
       modal.setAttribute("role", "dialog");
       modal.setAttribute("aria-modal", "true");
+      // Measure after the sheet hides the list. Its pre-open offset is stored separately.
+      gesture.lockBackground();
       modal.setAttribute("aria-label", modal === panels.detail ? "作品详情" : "筛选资料");
       if (!suppressFocus) {
         modal.querySelector("[data-detail-close], [data-filter-close]")?.focus({ preventScroll: true });
@@ -2111,11 +2117,18 @@
         const next = current < 0 ? (event.shiftKey ? stops.length - 1 : 0)
           : (current + (event.shiftKey ? -1 : 1) + stops.length) % stops.length;
         event.preventDefault();
-        stops[next].focus();
+        const target = stops[next];
+        target.focus();
+        // The checkbox may be in view while several lines of its label are clipped.
+        const option = target.closest(".filter-option");
+        if (option && option.offsetHeight <= option.closest(".filter-panel__body").clientHeight) {
+          option.scrollIntoView({ block: "nearest", behavior: "instant" });
+        }
       }
     });
 
     mobile.addEventListener("change", () => syncModal());
+    filterSheet.addEventListener("change", () => syncModal());
     return {
       renderVisibility, setAvailable, returnToRecord,
       detail,
@@ -2379,16 +2392,12 @@
     return state.filters.sources.length + state.filters.tags.length + state.filters.sections.length;
   }
 
-  function isMobileFilter() {
-    return window.innerWidth < 768;
-  }
-
   function discardFilterDraft() {
     state.filterDraft = null;
   }
 
   function cancelMobileFilterForHistoryTraversal() {
-    if (!isMobileFilter() || state.workspaceMode !== "filter") return false;
+    if (!archive.filterSheet.matches || state.workspaceMode !== "filter") return false;
     discardFilterDraft();
     state.workspaceMode = "scope";
     workspace.renderVisibility();
@@ -2413,8 +2422,8 @@
     }
   }
 
-  function restoreListScroll() {
-    if (window.innerWidth >= 768 || !state.listScrollTop) return;
+  function restoreListScroll(mobile = window.innerWidth < 768) {
+    if (!mobile || !state.listScrollTop) return;
     const target = state.listScrollTop;
     window.scrollTo({ top: target, behavior: "auto" });
     requestAnimationFrame(() => window.scrollTo({ top: target, behavior: "auto" }));
@@ -2431,7 +2440,7 @@
       render();
     });
     quarterRoot.querySelector("[data-filter-toggle]")?.focus({ preventScroll: true });
-    restoreListScroll();
+    restoreListScroll(archive.filterSheet.matches);
   }
 
   function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
@@ -2643,7 +2652,7 @@
       if (state.workspaceMode === "filter") {
         closeFilterAndRestoreFocus(false);
       } else {
-        if (window.innerWidth < 768) state.listScrollTop = window.scrollY;
+        if (archive.filterSheet.matches) state.listScrollTop = window.scrollY;
         archive.beginFilterDraft(state);
         state.workspaceMode = "filter";
       }
@@ -3873,8 +3882,8 @@
     }
   }
 
-  function restoreListScroll() {
-    if (window.innerWidth >= 768 || !state.listScrollTop) return;
+  function restoreListScroll(mobile = window.innerWidth < 768) {
+    if (!mobile || !state.listScrollTop) return;
     const target = state.listScrollTop;
     window.scrollTo({ top: target, behavior: "auto" });
     requestAnimationFrame(() => window.scrollTo({ top: target, behavior: "auto" }));
@@ -3953,7 +3962,7 @@
   }
 
   function cancelMobileFilterForHistoryTraversal() {
-    if (window.innerWidth >= 768 || state.workspaceMode !== "filter") return false;
+    if (!archive.filterSheet.matches || state.workspaceMode !== "filter") return false;
     discardFilterDraft();
     state.workspaceMode = "scope";
     workspace.renderVisibility();
@@ -3975,7 +3984,7 @@
       if (committed) writeArchiveUrl();
     });
     root.querySelector("[data-filter-toggle]")?.focus({ preventScroll: true });
-    restoreListScroll();
+    restoreListScroll(archive.filterSheet.matches);
   }
 
   function selectRecord(record, { replace = false, writeHistory = true, suppressFocus = false } = {}) {
@@ -4201,7 +4210,7 @@
       closeSortPopover();
       if (state.workspaceMode === "filter") closeFilterAndRestoreFocus(false);
       else {
-        if (window.innerWidth < 768) state.listScrollTop = window.scrollY;
+        if (archive.filterSheet.matches) state.listScrollTop = window.scrollY;
         archive.beginFilterDraft(state);
         state.workspaceMode = "filter";
       }

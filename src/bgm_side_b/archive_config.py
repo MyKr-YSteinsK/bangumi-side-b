@@ -341,7 +341,9 @@ def _positive_id(value: object) -> bool:
     return _integer(value) and value > 0
 
 
-APPROVED_LOW_RATING_EXEMPT_SUBJECT_IDS = frozenset({501729})
+APPROVED_LOW_RATING_EXEMPT_SUBJECT_IDS = frozenset(
+    {473417, 501729, 586941, 599894, 615446, 623228, 638081, 664395}
+)
 
 
 def load_archive_source_rules(path: Path) -> ArchiveSourceRules:

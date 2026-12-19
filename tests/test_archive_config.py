@@ -31,14 +31,16 @@ max_retries = 0
     return path
 
 
-def test_project_configuration_has_only_the_approved_low_rating_exemption() -> None:
+def test_project_configuration_has_only_approved_rating_count_exemptions() -> None:
     settings = load_archive_sync_settings(ROOT / "config" / "bangumi.toml")
+    approved = {473417, 501729, 586941, 599894, 615446, 623228, 638081, 664395}
 
-    assert settings.low_rating_exempt_subject_ids == frozenset({501729})
-    assert len(settings.excluded_subject_ids) == 2
-    assert len(settings.auto_excluded_subject_ids) == 413
-    assert 501729 not in settings.auto_excluded_subject_ids
-    assert 501729 not in settings.excluded_subject_ids
+    assert settings.low_rating_exempt_subject_ids == approved
+    assert settings.excluded_subject_ids == {184017, 551459}
+    assert len(settings.auto_excluded_subject_ids) == 494
+    assert approved.isdisjoint(settings.excluded_subject_ids)
+    assert approved.isdisjoint(settings.auto_excluded_subject_ids)
+    assert settings.excluded_subject_ids.isdisjoint(settings.auto_excluded_subject_ids)
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,13 @@
 # Bangumi Side B 当前状态
 
+## Plan-96 · 详情封面与大图预览
+
+2026-12-19 · 源码 0.11.13 · [Issue #24](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/24)。接续 Plan-95 的 `3c0829e`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48965506079)）。只有成功加载原图后才能放大。缺图时保留静态占位，加载失败时提供原位重试。预览对话框复用原图，返回时恢复焦点。见[对照数据](体验升级路线.md#改版复测)。
+
+封面专项 16 项、详情与历史等 112 项、版本化资源与筛选 33 项、构建与版本 122 项、完整 PWA 84 项和发布冒烟 21 项通过。分组有重叠。使用隔离样本和浏览器自动化，未进行真机测试、真实同步或 Pages 发布。最终提交与 CI 见 Issue 回执。
+
+下一步关注大字号下的手机工具栏。模拟 393px 宽、根字号 150% 时，档案页在两引擎中均超出视口 17px。360px 宽、200% 时两页都有排序按钮受遮挡，尚未修复。
+
 ## Plan-95 · 筛选选项与底部操作
 
 2026-12-12 · 源码 0.11.12 · [Issue #23](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/23)。接续 Plan-94 的 `1265556`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/48963158138)）。选项在标题与结果按钮之间独立滚动，手机保留取消与预览，桌面即时生效。搜索选项时保持输入框位置，隐藏空组并保留已选项。两引擎 36 组样本中，完整可见的选项均命中。见[对照数据](体验升级路线.md#改版复测)。

@@ -476,9 +476,30 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
   padding: 0;
   width: 100%;
 }
-.detail-cover-button { cursor: zoom-in; }
+.detail-cover-button, .detail-cover--missing {
+  align-items: center;
+  background: linear-gradient(155deg, var(--surface), color-mix(in srgb, var(--accent) 8%, var(--surface)));
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  font: 500 .8rem/1.5 var(--font-sans);
+  gap: .45rem;
+  justify-content: center;
+}
+.detail-cover-button svg, .detail-cover--missing svg { color: var(--accent-ink); }
+.detail-cover-button[data-cover-state="loading"] { cursor: progress; }
+.detail-cover-button[data-cover-state="failed"] { cursor: pointer; }
+.detail-cover-retry { display: none; }
+[data-cover-state="failed"] .detail-cover-retry {
+  background: var(--surface-selected);
+  border-radius: var(--radius-control);
+  color: var(--accent-ink);
+  display: block;
+  font-weight: 650;
+  padding: .32rem .5rem;
+}
+.detail-cover-button[data-lightbox] { cursor: zoom-in; }
 .detail-cover-button img { display: block; height: 100%; object-fit: cover; width: 100%; }
-.detail-cover--missing { color: var(--ink-muted); display: grid; font-size: .875rem; place-items: center; }
 .detail-titles h2 {
   font-size: clamp(1.375rem, 6.4cqi, 2rem);
   letter-spacing: -.025em;
@@ -562,7 +583,7 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
   .detail-cover-button, .detail-cover--missing { width: 50%; }
 }
 
-.cover-lightbox { align-items: center; background: transparent; border: 0; box-sizing: border-box; display: flex; height: 100dvh; justify-content: center; max-height: none; max-width: none; min-width: 0; padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left); width: 100vw; }
+.cover-lightbox[open] { align-items: center; background: transparent; border: 0; box-sizing: border-box; display: flex; height: 100dvh; justify-content: center; max-height: none; max-width: none; min-width: 0; padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left); width: 100vw; }
 .cover-lightbox::backdrop { background: rgb(23 32 29 / 62%); }
 .cover-lightbox img { display: block; height: auto; max-height: 90dvh; max-width: 92vw; object-fit: contain; width: auto; }
 .loading-state { color: var(--ink-muted); font-family: var(--font-mono); font-size: .72rem; }

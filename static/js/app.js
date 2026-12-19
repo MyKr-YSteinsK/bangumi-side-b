@@ -1800,9 +1800,11 @@
     let body;
     let back;
     let context;
+    let preview = null;
 
     // Preserve the same return button through loading, failure and retry.
     function show(label, content) {
+      closeLightbox();
       if (!body) {
         panel.innerHTML = `
           <div class="detail-head"><div class="detail-topbar" role="navigation" aria-label="详情导航">
@@ -1828,18 +1830,66 @@
       return record.quarter ? `${kind} · ${record.quarter}` : kind;
     }
 
-    function openLightbox(record, cover) {
+    function closeLightbox() {
+      if (!preview) return;
+      const { dialog, button, image } = preview;
+      preview = null;
+      dialog.close();
+      button.append(image);
+      dialog.remove();
+    }
+
+    function openLightbox(record, button, image) {
+      if (preview) return;
       const dialog = document.createElement("dialog");
       dialog.className = "cover-lightbox";
       dialog.setAttribute("aria-label", `查看 ${record.preferred_title} 封面`);
-      const image = new Image();
-      image.src = `../${cover}`;
-      image.alt = record.preferred_title;
+      // Reuse the loaded original even with no-store responses or a lost connection.
+      preview = { dialog, button, image };
+      button.focus({ preventScroll: true });
       dialog.append(image);
       document.body.append(dialog);
-      dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
-      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) closeLightbox();
+      });
+      dialog.addEventListener("close", () => {
+        if (preview?.dialog === dialog) closeLightbox();
+      }, { once: true });
       dialog.showModal();
+    }
+
+    function bindCover(record, cover, button) {
+      // Each request owns only this record's button. A late response cannot
+      // replace a different record's image or move its focus.
+      const state = button.querySelector(".detail-cover-state");
+      function load() {
+        const image = new Image(180, 270);
+        image.alt = record.preferred_title;
+        button.setAttribute("aria-disabled", "true");
+        button.setAttribute("aria-label", "封面加载中");
+        button.dataset.coverState = "loading";
+        state.textContent = "加载中";
+        button.onclick = null;
+        image.onerror = () => {
+          button.disabled = false;
+          button.removeAttribute("aria-disabled");
+          button.dataset.coverState = "failed";
+          button.setAttribute("aria-label", "重新加载封面");
+          state.textContent = "封面未加载";
+          button.onclick = load;
+        };
+        image.onload = () => {
+          button.replaceChildren(image);
+          button.disabled = false;
+          button.removeAttribute("aria-disabled");
+          button.dataset.coverState = "ready";
+          button.setAttribute("aria-label", "查看封面");
+          button.dataset.lightbox = "";
+          button.onclick = () => openLightbox(record, button, image);
+        };
+        image.src = `../${cover}`;
+      }
+      load();
     }
 
     function tags(title, values) {
@@ -1850,11 +1900,19 @@
 
     function showRecord(record) {
       const cover = record.cover || record.cover_url;
+      const placeholder = `
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="2" width="16" height="20" rx="3"/>
+          <circle cx="10" cy="8" r="1.5"/>
+          <path d="m4 17 4-4 3 3 5-6 4 4"/>
+        </svg>`;
       const poster = cover
-        ? `<button type="button" class="detail-cover-button" data-lightbox aria-label="查看封面">
-            <img src="../${esc(cover)}" alt="${esc(record.preferred_title)}" width="180" height="270">
+        ? `<button type="button" class="detail-cover-button" disabled>
+            ${placeholder}<span class="detail-cover-state"></span>
+            <span class="detail-cover-retry">重新加载</span>
           </button>`
-        : '<div class="detail-cover--missing">暂无封面</div>';
+        : `<div class="detail-cover--missing">${placeholder}暂无封面</div>`;
       const original = record.original_title && record.original_title !== record.preferred_title
         ? `<p class="detail-original">${esc(record.original_title)}</p>` : "";
       const rating = formatRating(record.score ?? record.rating_score);
@@ -1887,7 +1945,7 @@
         ${tags("别名", record.aliases)}
         <p class="detail-footer"><span class="detail-id">SUBJECT / ${esc(record.id)}</span>
           <a class="text-link" href="${esc(link)}" target="_blank" rel="noreferrer">在 Bangumi 查看 ↗</a></p>`);
-      body.querySelector("[data-lightbox]")?.addEventListener("click", () => openLightbox(record, cover));
+      if (cover) bindCover(record, cover, body.querySelector(".detail-cover-button"));
     }
 
     function showLoading(record) {
@@ -1913,7 +1971,7 @@
         <p>${esc(message)} 请返回结果查看其他播出记录。</p></section>`);
     }
 
-    return { showRecord, showLoading, showError, showMissing };
+    return { showRecord, showLoading, showError, showMissing, closeLightbox };
   }
 
   // Both pages share the same workspace. Only its phone layout is modal.
@@ -1926,6 +1984,7 @@
       filter: surface.querySelector("[data-filter-panel]"),
       scope: surface.querySelector("[data-scope-panel]"),
     };
+    const detail = createDetail(panels.detail, closeDetail);
     const gesture = bindDetailGesture({ root, panel: panels.detail, surface, onComplete: closeDetail });
     const mobile = window.matchMedia("(max-width: 767px)");
     let modal = null;
@@ -2007,6 +2066,7 @@
     function renderVisibility(suppressFocus = false) {
       const mode = state.workspaceMode;
       if (mode !== "scope") dismissReturn?.();
+      if (mode !== "detail") detail.closeLightbox();
       for (const [name, panel] of Object.entries(panels)) {
         const hidden = name !== mode;
         if (panel.hidden !== hidden) panel.hidden = hidden;
@@ -2018,7 +2078,10 @@
     }
 
     function setAvailable(available) {
-      if (!available) dismissReturn?.();
+      if (!available) {
+        dismissReturn?.();
+        detail.closeLightbox();
+      }
       panels.detail.inert = !available;
       panels.filter.inert = !available;
       master.inert = !available || Boolean(modal);
@@ -2048,7 +2111,7 @@
     mobile.addEventListener("change", () => syncModal());
     return {
       renderVisibility, setAvailable, returnToRecord,
-      detail: createDetail(panels.detail, closeDetail),
+      detail,
     };
   }
 

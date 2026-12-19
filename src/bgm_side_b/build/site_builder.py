@@ -1152,9 +1152,54 @@ def _changelog_items_html(items: tuple[ChangelogItem, ...]) -> str:
     return "".join(rendered)
 
 
+_SEASON_MARKS = {
+    "01": (
+        "M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3M3.3 7l17.4 10M4 10l4-1-1-4"
+        "M20 14l-4 1 1 4M3.3 17 20.7 7M4 14l4 1-1 4M20 10l-4-1 1-4"
+    ),
+    "04": (
+        "M9 8C4 1 20 1 15 8C21 1 26 16 17 13C25 17 12 26 12 17"
+        "C12 26 -1 17 7 13C-2 16 3 1 9 8ZM12 12h.1"
+    ),
+    "07": (
+        "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z"
+        "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+    ),
+    "10": "M20 3C16 7 2 3 5 18c16 4 16-10 15-15ZM3 21l12-12M10 14h5",
+}
+
+
+def _quarter_slot(label: str, *, current: str, available: bool) -> str:
+    year, month = label.split("-")
+    start = int(month)
+    name = f"{_SEASONS[month]}季"
+    period = f"{start}–{start + 2}月"
+    description = f"{html.escape(year)} {name}，{start} 月至 {start + 2} 月"
+    key = html.escape(label, quote=True)
+    mark = "M5 12l4.5 4.5L19 7" if current == label else _SEASON_MARKS[month]
+    caption = (
+        f'<span class="quarter-sheet__name"><svg viewBox="0 0 24 24" '
+        f'width="18" height="18" aria-hidden="true"><path d="{mark}"/></svg>'
+        f'{name}</span><span class="quarter-sheet__period">'
+        f'{"暂无" if not available else period}</span>'
+    )
+    if not available:
+        return (
+            f'<span class="quarter-sheet__slot is-disabled" '
+            f'data-quarter-option="{key}" aria-disabled="true">{caption}</span>'
+        )
+    selected = ' aria-current="page"' if current == label else ""
+    return (
+        f'<a class="quarter-sheet__slot is-available season-{month}" '
+        f'data-quarter-option="{key}" aria-label="{description}" '
+        f'href="../{key}/index.html"{selected}>{caption}</a>'
+    )
+
+
 def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
     title = f"{html.escape(current[:4])} {_SEASONS[current[-2:]]}季"
-    labels = tuple(sorted(set(available) | {current}))
+    available_labels = set(available) | {current}
+    labels = sorted(available_labels)
     index = labels.index(current)
     previous = labels[index - 1] if index else None
     following = labels[index + 1] if index + 1 < len(labels) else None
@@ -1172,26 +1217,15 @@ def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
             "</a>"
         )
 
-    years = sorted({label[:4] for label in labels}, reverse=True)
+    by_year = {label[:4] for label in labels}
     year_groups: list[str] = []
-    for year in years:
-        slots: list[str] = []
-        for month in ("01", "04", "07", "10"):
+    for year in sorted(by_year, reverse=True):
+        slots = []
+        for month in _SEASONS:
             label = f"{year}-{month}"
-            if label in labels:
-                current_attr = ' aria-current="page"' if label == current else ""
-                slots.append(
-                    f'<a class="quarter-sheet__slot is-available" '
-                    f'data-quarter-option="{html.escape(label, quote=True)}" '
-                    f'href="../{html.escape(label, quote=True)}/index.html"{current_attr}>'
-                    f'{html.escape(month)}</a>'
-                )
-            else:
-                slots.append(
-                    f'<span class="quarter-sheet__slot is-disabled" '
-                    f'data-quarter-option="{html.escape(label, quote=True)}" '
-                    f'aria-disabled="true">{html.escape(month)}</span>'
-                )
+            slots.append(
+                _quarter_slot(label, current=current, available=label in available_labels)
+            )
         year_groups.append(
             f'<div class="quarter-sheet__year"><strong>{html.escape(year)}</strong>'
             f'<div class="quarter-sheet__slots">{"".join(slots)}</div></div>'
@@ -1202,16 +1236,18 @@ def _quarter_navigation(current: str, available: tuple[str, ...]) -> str:
         '<div class="quarter-nav__items">'
         f'<h1 aria-label="{title}"><button type="button" class="quarter-nav__item is-current" '
         f'aria-label="{title}，选择季度 {html.escape(current)}" '
-        'data-quarter-selector aria-expanded="false" aria-controls="quarter-sheet">'
+        'data-quarter-selector aria-expanded="false" aria-haspopup="dialog" '
+        'aria-controls="quarter-sheet">'
         f'<strong class="quarter-nav__season">{title}</strong>'
         f'<strong class="quarter-nav__code">{html.escape(current)}</strong>'
         '<span aria-hidden="true">⌄</span></button></h1>'
         f'{item(previous, "prev")}{item(following, "next")}</div>'
         '<div class="quarter-sheet" id="quarter-sheet" data-quarter-sheet hidden '
         'role="dialog" aria-label="选择季度"><div class="quarter-sheet__head">'
-        f'<strong>公开季度 · 当前 {html.escape(current)}</strong>'
+        '<strong>选择季度</strong>'
         '<button type="button" class="quarter-sheet__close" data-quarter-sheet-close '
-        'aria-label="关闭季度选择">×</button></div>'
+        'aria-label="关闭季度选择"><svg aria-hidden="true" width="20" height="20" '
+        'viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5"/></svg></button></div>'
         f'<div class="quarter-sheet__years">{"".join(year_groups)}</div></div></nav>'
     )
 

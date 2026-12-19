@@ -302,8 +302,8 @@
     };
   }
 
-  function anchorPopover(popover, anchor, close, { matchWidth = false } = {}) {
-    function place() {
+  function anchorPopover(popover, anchor, close, { matchWidth = false, alignStart = false, onPlace } = {}) {
+    function place(event) {
       const rect = anchor.getBoundingClientRect();
       const bounds = safeViewport();
       if (rect.bottom <= bounds.top || rect.top >= bounds.bottom || !rect.width) {
@@ -321,10 +321,12 @@
       const space = openBelow ? below : above;
       popover.style.maxHeight = `${Math.max(0, Math.floor(space))}px`;
       const width = popover.offsetWidth;
-      const left = Math.max(bounds.left, Math.min(rect.right - width, bounds.right - width));
+      const aligned = alignStart ? rect.left : rect.right - width;
+      const left = Math.max(bounds.left, Math.min(aligned, bounds.right - width));
       const top = openBelow ? rect.bottom + gap : rect.top - gap - popover.offsetHeight;
       popover.style.left = `${Math.round(left)}px`;
       popover.style.top = `${Math.round(top)}px`;
+      if (event?.type !== "scroll") onPlace?.();
     }
 
     place();
@@ -1606,6 +1608,7 @@
       clearMenuPosition();
       if (restoreFocus && document.activeElement !== menuToggle) menuToggle.focus();
     };
+    document.addEventListener("bsb-quarter-sheet-open", () => closeMenu());
     const openMenu = () => {
       closeCompetingSurfaces();
       if (useNativePopover) {
@@ -1667,29 +1670,91 @@
   const quarterToggle = document.querySelector("[data-quarter-selector]");
   const quarterSheet = document.querySelector("[data-quarter-sheet]");
   if (quarterToggle && quarterSheet) {
-    const closeSheet = (restoreFocus = false) => {
+    const { phoneLayout, anchorPopover } = window.BsbArchive;
+    const current = quarterSheet.querySelector('[aria-current="page"]');
+    const close = quarterSheet.querySelector("[data-quarter-sheet-close]");
+    let releasePosition = null;
+
+    // Keep the selected year in the sheet without scrolling the card list.
+    function revealQuarter() {
+      if (quarterSheet.hidden) return;
+      const focused = document.activeElement;
+      const link = quarterSheet.contains(focused) && focused.matches("a") ? focused : current;
+      if (!link) return;
+      const rect = link.getBoundingClientRect();
+      const year = link.closest(".quarter-sheet__year").querySelector("strong").getBoundingClientRect();
+      const top = close.parentElement.getBoundingClientRect().bottom;
+      const bottom = quarterSheet.getBoundingClientRect().bottom
+        - parseFloat(getComputedStyle(quarterSheet).paddingBottom);
+      // Show the year with its quarter when both fit, even on a two-row layout.
+      const first = Math.min(year.top, rect.top);
+      const last = Math.max(year.bottom, rect.bottom);
+      const fits = last - first <= bottom - top;
+      const start = fits ? first : rect.top;
+      const end = fits ? last : rect.bottom;
+      if (start < top - 1 || end > bottom + 1) {
+        quarterSheet.scrollTop += (start + end - top - bottom) / 2;
+      }
+    }
+    const resize = new ResizeObserver(revealQuarter);
+
+    function closeSheet(restoreFocus = false) {
+      if (quarterSheet.hidden) return;
       quarterSheet.hidden = true;
       quarterToggle.setAttribute("aria-expanded", "false");
+      resize.disconnect();
+      releasePosition?.();
+      releasePosition = null;
       if (restoreFocus) quarterToggle.focus();
-    };
+    }
+
+    function positionSheet() {
+      if (quarterSheet.hidden) return;
+      releasePosition?.();
+      resize.disconnect();
+      if (phoneLayout.matches) {
+        releasePosition = null;
+        resize.observe(quarterSheet);
+        resize.observe(quarterSheet.querySelector(".quarter-sheet__years"));
+        revealQuarter();
+      } else {
+        releasePosition = anchorPopover(quarterSheet, quarterToggle, closeSheet, {
+          alignStart: true, onPlace: revealQuarter,
+        });
+      }
+    }
+
     quarterToggle.addEventListener("click", () => {
-      const opening = quarterSheet.hidden;
-      quarterSheet.hidden = !opening;
-      quarterToggle.setAttribute("aria-expanded", String(opening));
-      if (opening) document.dispatchEvent(new Event("bsb-quarter-sheet-open"));
-      if (opening) quarterSheet.querySelector("a, button")?.focus();
+      if (!quarterSheet.hidden) return closeSheet(true);
+      document.dispatchEvent(new Event("bsb-quarter-sheet-open"));
+      quarterToggle.setAttribute("aria-expanded", "true");
+      quarterSheet.hidden = false;
+      (current || close).focus({ preventScroll: true });
+      positionSheet();
     });
+    phoneLayout.addEventListener("change", positionSheet);
+    close.addEventListener("click", () => closeSheet(true));
     document.addEventListener("bsb-mobile-menu-open", () => closeSheet());
-    quarterSheet.querySelector("[data-quarter-sheet-close]")?.addEventListener(
-      "click",
-      () => closeSheet(true),
-    );
+    function dismissOutside(event) {
+      if (quarterSheet.hidden || quarterSheet.contains(event.target)
+        || quarterToggle.contains(event.target)) return;
+      closeSheet();
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", (event) => {
+      if (quarterSheet.hidden) return;
+      // On WebKit a tap on a button can focus its tabindex="-1" ancestor before click.
+      if (event.target.contains(quarterToggle)) return;
+      if (quarterSheet.contains(event.target)) revealQuarter();
+      else dismissOutside(event);
+    });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !quarterSheet.hidden) {
         event.preventDefault();
         closeSheet(true);
       }
     });
+    window.addEventListener("pagehide", () => closeSheet());
   }
 })();
 

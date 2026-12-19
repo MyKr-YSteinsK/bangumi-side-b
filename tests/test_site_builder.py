@@ -1479,6 +1479,43 @@ def test_narrow_build_projects_only_requested_quarter_when_last_good_exists(
     assert seen == [("2026-07",)]
 
 
+def test_quarter_chooser_preserves_current_even_without_other_quarters() -> None:
+    nav = site_builder._quarter_navigation("2026-07", ())
+    assert 'data-quarter-prev aria-disabled="true"' in nav
+    assert 'data-quarter-next aria-disabled="true"' in nav
+    assert nav.count('aria-current="page"') == 1
+    assert nav.count('<a ') == 1
+    assert 'aria-label="2026 夏季，7 月至 9 月"' in nav
+    assert 'href="../2026-07/index.html" aria-current="page"' in nav
+    assert nav.count("暂无") == 3
+    assert nav.count('aria-disabled="true"') == 5
+
+
+def test_quarter_chooser_keeps_sparse_years_and_real_adjacent_links() -> None:
+    labels = ("2024-10", "2027-04", "2026-07", "2024-10", "2027-01")
+    nav = site_builder._quarter_navigation("2026-07", labels)
+    assert 'data-quarter-prev href="../2024-10/index.html"' in nav
+    assert 'data-quarter-next href="../2027-01/index.html"' in nav
+    assert re.findall(r'<strong>(\d{4})</strong>', nav) == ["2027", "2026", "2024"]
+    assert re.findall(r'data-quarter-option="([^"]+)"', nav) == [
+        f"{year}-{month}"
+        for year in (2027, 2026, 2024)
+        for month in ("01", "04", "07", "10")
+    ]
+    assert nav.count('aria-current="page"') == 1
+    assert nav.count('aria-disabled="true"') == nav.count("暂无") == 8
+    links = re.findall(r'<a [^>]+data-quarter-option="([^"]+)"[^>]+href="([^"]+)"', nav)
+    assert links == [
+        (key, f"../{key}/index.html")
+        for key in ("2027-01", "2027-04", "2026-07", "2024-10")
+    ]
+    for label in (
+        "2027 冬季，1 月至 3 月", "2027 春季，4 月至 6 月",
+        "2026 夏季，7 月至 9 月", "2024 秋季，10 月至 12 月",
+    ):
+        assert f'aria-label="{label}"' in nav
+
+
 def test_public_scope_change_updates_navigation_and_packages(tmp_path: Path) -> None:
     builder, database = _build_fixture(tmp_path)
     builder.build()

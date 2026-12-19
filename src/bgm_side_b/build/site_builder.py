@@ -928,6 +928,17 @@ def _empty_results() -> str:
     )
 
 
+_BROWSE_FOOTER = (
+    '<footer class="site-footer browse-footer"><p>Bangumi Side B · MyKr</p>'
+    '<div class="browse-return" data-browse-return hidden>'
+    '<button type="button">'
+    '<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">'
+    '<path d="M4 3h12M4.5 11.5 10 6l5.5 5.5M10 6v11" fill="none" '
+    'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+    'stroke-linejoin="round"/></svg>回到顶部</button></div></footer>'
+)
+
+
 def _browse_controls(*, quarter: bool) -> str:
     return (
         '<div class="browser-controls">'
@@ -1001,7 +1012,7 @@ def _archive_html(app_assets: tuple[str, ...]) -> bytes:
         '<section class="workspace-panel" id="detail-panel" data-detail-panel hidden></section>'
         '<section class="workspace-panel" id="filter-panel" data-filter-panel hidden></section>'
         '</aside></div></section></main>'
-        '<footer class="site-footer"><p>Bangumi Side B · MyKr</p><p>事实来自已核验的本地 Archive；此页面只读取同源静态文件。</p></footer>'
+        + _BROWSE_FOOTER
     )
     return _page(
         "Archive · Bangumi Side B｜MyKr",
@@ -1332,7 +1343,7 @@ def _quarter_html(
         '<section class="workspace-panel" id="detail-panel" data-detail-panel hidden></section>'
         '<section class="workspace-panel" id="filter-panel" data-filter-panel hidden></section>'
         '</aside></section></main>'
-        '<footer class="site-footer"><p>Bangumi Side B · MyKr</p><p>数据来自已核验的本地 Archive；运行时只读取同源静态文件。</p></footer>'
+        + _BROWSE_FOOTER
     )
     return _page(
         f"{quarter.quarter} · Bangumi Side B｜MyKr",

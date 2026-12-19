@@ -2217,6 +2217,98 @@
     return { showRecord, showLoading, showError, showMissing, closeLightbox };
   }
 
+  // Keep one Tab stop in the footer. The same button moves into reach on
+  // a sustained reverse scroll, without changing the length of the page.
+  function browseReturn(master, onTop) {
+    const slot = document.querySelector("[data-browse-return]");
+    if (!slot) return;
+    const { phoneLayout } = window.BsbArchive;
+    const results = master.querySelector("[data-list-sections]");
+    const button = slot.querySelector("button");
+    let listBottom = 0;
+    let tabbing = false;
+    let pivot = 0;
+    let idle = 0;
+
+    function reset() {
+      pivot = Math.min(listBottom - window.innerHeight, window.scrollY);
+      if (!slot.hasAttribute("data-floating")) return;
+      clearTimeout(idle);
+      slot.removeAttribute("data-floating");
+    }
+    function measure() {
+      if (phoneLayout.matches) {
+        const rect = results.getBoundingClientRect();
+        slot.hidden = rect.height < window.innerHeight * 1.5;
+        // Keep page links and the real footer clear of the shortcut.
+        listBottom = rect.bottom + window.scrollY;
+      } else {
+        slot.hidden = true;
+      }
+      reset();
+    }
+    function tuckAway() {
+      if (document.activeElement !== button && !button.matches(":active")) reset();
+    }
+    // The browser bar can change the height during a single swipe.
+    function sample() {
+      if (slot.hidden) return;
+      const y = window.scrollY;
+      if (y <= window.innerHeight || y + window.innerHeight >= listBottom || master.inert) return reset();
+      if (slot.hasAttribute("data-floating")) {
+        pivot = Math.min(pivot, y);
+        if (y - pivot >= 16) return reset();
+      } else {
+        pivot = Math.max(pivot, y);
+        if (pivot - y < 48) return;
+        if (tabbing || document.activeElement?.matches("input")) return reset();
+        pivot = y;
+        slot.setAttribute("data-floating", "");
+      }
+      clearTimeout(idle);
+      idle = setTimeout(tuckAway, 2800);
+    }
+
+    button.addEventListener("pointerdown", event => {
+      // Chromium can blur the new focus target even on a disabled button.
+      if (button.disabled) event.preventDefault();
+    });
+    button.addEventListener("click", event => {
+      // Keep just this target in place through a rapid second tap.
+      // Otherwise the newly exposed cover underneath opens immediately.
+      if (event.detail) {
+        button.style.top = button.getBoundingClientRect().top + "px";
+        button.disabled = true;
+        setTimeout(() => {
+          button.disabled = false;
+          button.style.removeProperty("top");
+        }, 260);
+      }
+      reset();
+      onTop();
+    });
+    window.addEventListener("pagehide", reset);
+    phoneLayout.addEventListener("change", measure);
+    // WebKit may scroll on Tab. A subsequent touch can leave the same
+    // card focus-visible, so listen for intent instead of inspecting its ring.
+    document.addEventListener("keydown", event => {
+      if (event.key === "Tab") tabbing = true;
+      if (event.key === "Escape") reset();
+    });
+    const resume = () => { tabbing = false; };
+    document.addEventListener("pointerdown", resume, true);
+    document.addEventListener("wheel", resume, { passive: true });
+    for (const event of ["focusin", "click"]) {
+      document.addEventListener(event, e => {
+        if (!slot.contains(e.target)) reset();
+      }, true);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(master);
+    observer.observe(results);
+    return { sample, reset };
+  }
+
   // A record survives a change in column count. A scroll offset alone does not.
   function trackPhonePosition(master, state, gesture) {
     const { phoneLayout } = window.BsbArchive;
@@ -2224,6 +2316,13 @@
     let phone = phoneLayout.matches;
     let anchor = null;
     let pending = 0;
+    const topButton = browseReturn(master, () => {
+      cancelAnimationFrame(pending);
+      pending = 0;
+      anchor = null;
+      master.closest("[data-archive-app]").focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
 
     function keep(row) {
       const rect = row?.getBoundingClientRect();
@@ -2234,6 +2333,7 @@
 
     function sample() {
       if (pending || !phone || width !== window.innerWidth || master.inert) return;
+      topButton?.sample();
       if (window.scrollY <= 0) { anchor = null; return; }
       if (anchor && Math.abs(anchor.scroll - window.scrollY) < 1) return;
       if (window.scrollY + window.innerHeight >= document.scrollingElement.scrollHeight - 1) {
@@ -2284,6 +2384,7 @@
       pending = requestAnimationFrame(() => {
         pending = 0;
         apply();
+        topButton?.reset();
       });
     }
 

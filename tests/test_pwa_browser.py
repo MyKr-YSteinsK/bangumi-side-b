@@ -4295,17 +4295,24 @@ def test_network_error_prefers_guaranteed_active_content_without_faking_unknown_
 
 
 @pytest.mark.parametrize("delay_seconds", [0.0, 1.7])
+@pytest.mark.parametrize("scale", [100, 125])
 def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_update(
     chromium: Browser,
     freshness_server: tuple[str, dict[str, object]],
     update_site: tuple[object, object, Path, Path],
     tmp_path: Path,
     delay_seconds: float,
+    scale: int,
 ) -> None:
     builder, database, _isolated_root, served = update_site
     server_url, control = freshness_server
-    context = chromium.new_context()
+    context = chromium.new_context(viewport={"width": 1280, "height": 720})
     page = context.new_page()
+    if scale != 100:
+        page.add_init_script(
+            "document.addEventListener('DOMContentLoaded', () => "
+            f"document.documentElement.style.fontSize = '{scale}%')"
+        )
     page.add_init_script(
         """
         window.__quarterFirstVisibleAt = null;
@@ -4451,7 +4458,13 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
         "freshness request did not reach the loopback server"
     )
     page.locator("[data-search]").focus()
-    page.evaluate("window.scrollTo(0, 320)")
+    # Test at an interior offset. The compact footer leaves less than 320px
+    # to scroll at 100%. Also keep the full 320px check with enlarged text.
+    available = page.evaluate("document.scrollingElement.scrollHeight - innerHeight")
+    target_y = available // 2 if scale == 100 else 320
+    assert 0 < target_y < available
+    actual_y = page.evaluate("y => { scrollTo(0, y); return scrollY; }", target_y)
+    assert abs(actual_y - target_y) < 2
     prior_focus = page.evaluate(
         "document.activeElement?.getAttribute('data-search') !== null"
     )
@@ -4467,7 +4480,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
         assert request["finished_at"] is None
         assert page.locator("[data-quarter-online-update]").evaluate("el => el.hidden")
         assert page.evaluate("document.activeElement?.matches('[data-search]')")
-        assert page.evaluate("Math.abs(window.scrollY - 320) < 2")
+        assert abs(page.evaluate("window.scrollY") - actual_y) < 2
         assert page.evaluate("history.length") == prior_history_length
     assert page.evaluate("Boolean(document.activeElement)")
     assert prior_focus
@@ -4492,7 +4505,7 @@ def test_verified_quarter_shows_old_first_and_explicitly_loads_coherent_online_u
     }
     assert page.evaluate("history.length") == prior_history_length
     assert page.evaluate("document.activeElement?.matches('[data-search]')")
-    assert page.evaluate("Math.abs(window.scrollY - 320) < 2")
+    assert abs(page.evaluate("window.scrollY") - actual_y) < 2
     assert abs(
         page.locator('main[data-page="quarter"]').evaluate(
             "node => node.getBoundingClientRect().top"

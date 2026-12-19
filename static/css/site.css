@@ -1758,6 +1758,10 @@ html { line-height: 1.65; }
 .quarter-sheet:not([hidden]) { animation: browse-popover-in 140ms var(--ease-out) both; }
 
 @keyframes quarter-sheet-in { from { opacity: .65; transform: translateY(12px); } }
+@keyframes return-button-out { to { opacity: 0; } }
+@keyframes return-button-in {
+  from { opacity: .5; transform: translateY(4px); }
+}
 @keyframes browse-popover-in {
   /* Keep the trigger and panel apart even on the first frame. */
   from { opacity: 0; transform: translateY(-3px); }
@@ -2012,6 +2016,56 @@ html { line-height: 1.65; }
                     max(var(--phone-edge), var(--safe-area-right) + 10px);
   }
   .site-footer { padding-bottom: calc(2rem + var(--safe-area-bottom)); }
+  .browse-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding-block: 16px calc(16px + var(--safe-area-bottom));
+    font-size: .875rem;
+  }
+  .browse-footer p { margin: 0; overflow-wrap: anywhere; text-wrap: balance; }
+  /* The slot stays in flow. Raising its button never changes the page length. */
+  .browse-return {
+    --return-width: 7.1rem;
+    --return-height: max(44px, 2rem);
+    margin-left: auto;
+    width: var(--return-width);
+    height: var(--return-height);
+  }
+  .browse-return button {
+    width: var(--return-width);
+    height: var(--return-height);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .4em;
+    padding: 0;
+    border: 0;
+    border-radius: 2em;
+    background: var(--surface-selected);
+    color: var(--accent-ink);
+    font-size: .9375rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .browse-return svg { width: 1.25em; height: 1.25em; }
+  [data-archive-app]:has(.master-pane[inert]) + .browse-footer .browse-return { visibility: hidden; }
+  .browse-return[data-floating] button, .browse-return button:disabled {
+    position: fixed;
+    right: max(var(--phone-edge), var(--safe-area-right) + 10px);
+    bottom: calc(16px + var(--safe-area-bottom));
+    z-index: 2;
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--paper) 45%, transparent), var(--shadow-popover);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .browse-return[data-floating] button { animation: return-button-in 140ms var(--ease-out); }
+    .browse-return button:disabled { animation: return-button-out 260ms ease-in both; }
+    .browse-return svg { transition: transform var(--motion-fast); }
+    .browse-return button:active svg { transform: translateY(-2px); }
+  }
   .site-header .brand {
     font-size: 1.125rem;
     gap: .45rem;

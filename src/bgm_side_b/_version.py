@@ -1,3 +1,3 @@
 """The single source of truth for the application version."""
 
-__version__ = "0.12.9"
+__version__ = "0.12.10"

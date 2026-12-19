@@ -1,5 +1,11 @@
 # Bangumi Side B 当前状态
 
+## Plan-109 · 单手从长片单回顶
+
+2026-12-20 · 源码 0.12.10 · [Issue #37](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/37)。接续 Plan-108 的 `c12c1b4`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/50521509150)）。手机回看长片单时，页尾的“回到顶部”会暂时出现在手边。停下读评分时会让开，连点不会误开海报，保留原查询和页码。
+
+七月、十月和档案共 36 组，回滑和到达页末分别 36/36 次可直接回顶。按最终用例编号逐一核对，478 项非浏览器、969 项浏览器全部通过，含 90 项 PWA 和 21 项发布冒烟。浏览使用 Windows Chromium、WebKit 触摸和安全区模拟。未测实体 iPhone、原生键盘、VoiceOver 和安装后的 Safari 环境。见[方案对比](体验升级路线.md#从长片单回到浏览工具)。验证结果、正式提交与 CI 见 Issue 回执。下一轮按新版工作方式整理全项目，优先核实当前入口和历史证据能否支持独立续做。
+
 ## Plan-108 · 批量选择季度和查看提交结果
 
 2026-12-20 · 源码 0.12.9 · [Issue #36](https://github.com/MyKr-YSteinsK/bangumi-side-b/issues/36)。接续 Plan-107 的 `59dcb64`（[三项 CI 通过](https://github.com/MyKr-YSteinsK/bangumi-side-b/actions/runs/50517205394)）。批量下载选择范围后直接收起。预览列出实际季数与首尾，原年份消失时明确提醒，提交后就近查看任务。校验整个预览集合，防止重连时误加季度。

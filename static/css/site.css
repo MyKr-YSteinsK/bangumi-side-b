@@ -137,6 +137,7 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
 .workspace-panel { height: calc(100dvh - 2rem); min-height: 0; overflow-y: auto; padding: 1rem clamp(1rem, 2vw, 1.8rem); }
 .workspace-panel[hidden] { display: none; }
 .workspace-panel:not([hidden]) { animation: workspace-fade-in 140ms var(--ease-out); }
+@keyframes detail-in { from { transform: translateX(10px); } }
 @keyframes workspace-fade-in { from { opacity: .35; } to { opacity: 1; } }
 .workspace-panel__code, .result-section__code { color: var(--accent-ink); font-family: var(--font-mono); font-size: .66rem; font-weight: 700; letter-spacing: .11em; margin: 0; text-transform: uppercase; }
 .workspace-panel h2 { font-size: clamp(1.35rem, 2.2vw, 2rem); letter-spacing: -.04em; line-height: 1.15; margin: .45rem 0 .7rem; }
@@ -504,7 +505,10 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .16em
   padding: 0 .875rem;
   width: auto;
 }
-.detail-topbar .detail-close:active { background: var(--surface); transform: scale(.96); }
+.detail-topbar .detail-close:active { background: var(--surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .detail-topbar .detail-close:active { transform: scale(.96); }
+}
 .detail-close__back { font-size: .875rem; font-weight: 600; }
 .detail-topbar__context {
   align-items: center;
@@ -1444,10 +1448,24 @@ html { line-height: 1.65; }
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--detail-top) var(--detail-right) calc(1rem + var(--safe-area-bottom)) var(--detail-left);
-    touch-action: pan-y;
+    animation: none;
   }
-  .archive-page[data-workspace-mode="detail"] .workspace-panel[data-detail-panel][data-detail-gesture="dragging"],
-  .quarter-page[data-workspace-mode="detail"] .workspace-panel[data-detail-panel][data-detail-gesture="dragging"] { box-shadow: -12px 0 32px rgb(23 32 29 / 12%); }
+  [data-detail-panel][data-edge-navigation] { touch-action: pan-y pinch-zoom; }
+  /* Avoid repainting every blurred poster shadow through the moving edge. */
+  [data-workspace-mode="detail"] .master-pane[inert] .subject-row__cover,
+  [data-workspace-mode="detail"] .master-pane[inert] .subject-row__cover::after { box-shadow: none; }
+  [data-workspace-mode="detail"] .workspace::before {
+    background: linear-gradient(to left, rgb(6 10 23 / 21%), rgb(6 10 23 / 6%) 45%, transparent);
+    content: "";
+    inset: 0 100% 0 auto;
+    pointer-events: none;
+    position: absolute;
+    width: 26px;
+  }
+  /* The back button and backdrop stay put while the title and cover enter. */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-detail-panel] .detail-hero { animation: detail-in 180ms var(--ease-out); }
+  }
 
   .quarter-page .pager, .quarter-page .page-size { display: none; }
   .quarter-page .quarter-sheet {

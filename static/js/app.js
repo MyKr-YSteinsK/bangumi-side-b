@@ -1703,32 +1703,57 @@
       || window.matchMedia?.("(display-mode: standalone)").matches === true;
   }
 
+  // The detail layer slides back independently of the mounted result list.
+  // Its underlying position is always zero, even when animation is unavailable.
+  function detailSlide(surface) {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let returning = null;
+
+    function stop() {
+      returning?.cancel();
+      returning = null;
+    }
+    reduce.addEventListener("change", stop);
+
+    function position() {
+      return returning ? Math.max(0, surface.getBoundingClientRect().left) : 0;
+    }
+
+    function move(x) {
+      surface.style.transform = `translateX(${x}px)`;
+    }
+
+    function release(animate = false) {
+      stop();
+      const transform = surface.style.transform;
+      surface.style.removeProperty("transform");
+      if (!animate || !transform || reduce.matches || typeof surface.animate !== "function") return;
+      returning = surface.animate(
+        [{ transform }, { transform: "translateX(0px)" }],
+        { duration: 210, easing: "cubic-bezier(.26,.72,.34,1)" },
+      );
+      returning.onfinish = (event) => {
+        if (returning === event.target) returning = null;
+      };
+    }
+
+    return { position, stop, move, release };
+  }
+
   function bindDetailGesture({ root, panel, surface, onComplete }) {
+    const slide = detailSlide(surface);
+    const slop = 8;
     let pointerId = null;
     let startX = 0;
     let startY = 0;
-    let gestureState = "idle";
+    let offset = 0;
+    let dragged = false;
     let backgroundLock = null;
 
-    const setState = (value) => {
-      gestureState = value;
+    function setState(value) {
       root.dataset.detailGesture = value;
       panel.dataset.detailGesture = value;
-    };
-    const resetTransform = () => {
-      surface.style.removeProperty("transform");
-      surface.style.removeProperty("will-change");
-    };
-    const releasePointer = () => {
-      try {
-        if (pointerId !== null && panel.hasPointerCapture?.(pointerId)) {
-          panel.releasePointerCapture(pointerId);
-        }
-      } catch {
-        // Synthetic browser regression events do not own a real pointer.
-      }
-      pointerId = null;
-    };
+    }
     const lockBackground = () => {
       if (backgroundLock) return;
       backgroundLock = {
@@ -1741,14 +1766,6 @@
       document.body.style.overflow = "hidden";
       document.body.style.overscrollBehavior = "none";
     };
-    const lockGesture = () => {
-      lockBackground();
-      panel.style.touchAction = "none";
-      surface.style.willChange = "transform";
-    };
-    const unlockGesture = () => {
-      panel.style.removeProperty("touch-action");
-    };
     const unlockBackground = () => {
       if (!backgroundLock) return;
       const lock = backgroundLock;
@@ -1756,84 +1773,117 @@
       document.documentElement.style.overflow = lock.htmlOverflow;
       document.body.style.overflow = lock.bodyOverflow;
       document.body.style.overscrollBehavior = lock.bodyOverscroll;
-      unlockGesture();
       if (window.scrollY !== lock.scrollTop) {
         window.scrollTo({ top: lock.scrollTop, behavior: "auto" });
       }
     };
-    const cancel = () => {
-      if (gestureState !== "possible-drag" && gestureState !== "dragging") return;
-      releasePointer();
-      resetTransform();
-      unlockGesture();
-      setState("cancel");
-    };
-    const finish = () => {
-      if (gestureState !== "dragging") return;
-      releasePointer();
-      resetTransform();
-      unlockGesture();
-      setState("commit");
-      onComplete?.();
-    };
-    const onPointerDown = (event) => {
-      if (!isStandalone() || !window.BsbArchive.phoneLayout.matches || panel.hidden || pointerId !== null
-        || (gestureState === "possible-drag" || gestureState === "dragging")
-        || event.isPrimary === false) return;
+
+    function finish(commit = false, animate = true) {
+      const id = pointerId;
+      pointerId = null;
+      if (id !== null && panel.hasPointerCapture?.(id)) panel.releasePointerCapture(id);
+      slide.release(!commit && animate);
+      if (id === null) return;
+      setState(commit ? "commit" : "cancel");
+      if (commit) onComplete();
+    }
+
+    function interrupt() {
+      finish(false, false);
+    }
+
+    function syncEdge() {
+      const enabled = isStandalone() && !(window.visualViewport?.scale > 1);
+      panel.toggleAttribute("data-edge-navigation", enabled);
+      if (!enabled && pointerId !== null) interrupt();
+    }
+
+    function reset() {
+      interrupt();
+      dragged = false;
+      syncEdge();
+      setState("idle");
+    }
+
+    function onPointerDown(event) {
+      if (!event.isPrimary || pointerId !== null) return;
+      dragged = false;
+      if (event.pointerType !== "touch" || !panel.hasAttribute("data-edge-navigation")
+        || !window.BsbArchive.phoneLayout.matches || panel.hidden || panel.inert) return;
       const edge = 32 + (parseFloat(getComputedStyle(document.documentElement)
         .getPropertyValue("--safe-area-left")) || 0);
-      if (event.clientX > edge) return;
+      // A second drag can pick up the moving edge at its visible position.
+      offset = slide.position();
+      if (event.clientX > edge + offset) return;
+      if (offset) {
+        slide.stop();
+        slide.move(offset);
+      }
       pointerId = event.pointerId;
       startX = event.clientX;
       startY = event.clientY;
       setState("possible-drag");
-      try {
-        panel.setPointerCapture?.(pointerId);
-      } catch {
-        // Synthetic browser regression events are still valid gesture input.
-      }
-    };
-    const onPointerMove = (event) => {
-      if (event.pointerId !== pointerId
-        || (gestureState !== "possible-drag" && gestureState !== "dragging")) return;
-      const dx = event.clientX - startX;
-      const dy = event.clientY - startY;
-      if (gestureState === "possible-drag") {
-        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-        if (dx <= 0 || Math.abs(dy) >= Math.abs(dx)) {
-          cancel();
-          return;
-        }
-        lockGesture();
-        setState("dragging");
-      }
-      if (dx <= 0 || Math.abs(dy) > Math.abs(dx)) {
-        cancel();
-        return;
-      }
-      surface.style.transform = `translateX(${Math.min(dx, window.innerWidth)}px)`;
-      event.preventDefault();
-    };
-    const onPointerUp = (event) => {
+    }
+
+    function onPointerMove(event) {
       if (event.pointerId !== pointerId) return;
-      if (gestureState === "possible-drag") {
-        cancel();
+      const dx = event.clientX - startX;
+      const dy = Math.abs(event.clientY - startY);
+      if (!dragged && Math.max(Math.abs(dx), dy) <= slop) return;
+      if (dx <= dy) {
+        finish();
         return;
       }
-      if (gestureState !== "dragging") return;
+      if (!dragged) {
+        dragged = true;
+        setState("dragging");
+        try {
+          panel.setPointerCapture(event.pointerId);
+        } catch {
+          // Synthetic events and already released touches cannot be captured.
+        }
+      }
+      slide.move(Math.min(window.innerWidth, Math.max(0, offset + dx - slop)));
+      event.preventDefault();
+    }
+
+    function onPointerUp(event) {
+      if (event.pointerId !== pointerId) return;
       const dx = event.clientX - startX;
-      if (dx >= Math.max(100, window.innerWidth * 0.3)) finish();
-      else cancel();
-    };
+      finish(dragged && dx > Math.abs(event.clientY - startY)
+        && dx >= Math.max(100, window.innerWidth * 0.3));
+    }
+
     panel.addEventListener("pointerdown", onPointerDown);
     panel.addEventListener("pointermove", onPointerMove, { passive: false });
     panel.addEventListener("pointerup", onPointerUp);
-    panel.addEventListener("pointercancel", cancel);
-    setState("idle");
+    panel.addEventListener("pointercancel", (event) => {
+      if (event.pointerId === pointerId) finish();
+    });
+    panel.addEventListener("lostpointercapture", (event) => {
+      // Transferring implicit capture from a child also bubbles through here.
+      if (event.target === panel && event.pointerId === pointerId) finish();
+    });
+    panel.addEventListener("click", (event) => {
+      // Some touch browsers still synthesize a click after a short drag.
+      if (!dragged || !event.detail) return;
+      dragged = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+    window.addEventListener("blur", interrupt);
+    window.addEventListener("pagehide", interrupt);
+    window.addEventListener("resize", interrupt);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) interrupt();
+    });
+    window.visualViewport?.addEventListener("resize", syncEdge);
+    reset();
+
     function refreshLock() {
       if (backgroundLock) backgroundLock.scrollTop = window.scrollY;
     }
-    return { cancel, lockBackground, unlockBackground, refreshLock };
+    return { reset, interrupt, lockBackground, unlockBackground, refreshLock };
   }
 
   function createDetail(panel, closeDetail) {
@@ -2189,7 +2239,7 @@
         modal.removeAttribute("aria-label");
         for (const node of background) node.inert = false;
         background.clear();
-        gesture.cancel();
+        gesture.interrupt();
         gesture.unlockBackground();
       }
       modal = next;
@@ -2272,6 +2322,7 @@
     phoneLayout.addEventListener("change", () => syncModal());
     return {
       renderVisibility, setAvailable, returnToRecord, restoreListScroll: position.restore,
+      resetGesture: gesture.reset,
       detail,
     };
   }
@@ -2296,7 +2347,6 @@
   let recordByKey = new Map(records.map((record) => [record.key, record]));
   const sections = [...quarterRoot.querySelectorAll("[data-list-section]")];
   const scopePanel = quarterRoot.querySelector("[data-scope-panel]");
-  const detailPanel = quarterRoot.querySelector("[data-detail-panel]");
   const filterPanel = quarterRoot.querySelector("[data-filter-panel]");
   const search = quarterRoot.querySelector("[data-search]");
   const summary = quarterRoot.querySelector("[data-results-summary]");
@@ -2589,8 +2639,7 @@
     state.selectedSubjectId = record.id;
     state.selectedOccurrence = record.key;
     state.workspaceMode = "detail";
-    quarterRoot.dataset.detailGesture = "idle";
-    detailPanel?.setAttribute("data-detail-gesture", "idle");
+    workspace.resetGesture();
     if (writeHistory) {
       if (hadSelection) setHash(record, true, nextDetailHistoryEntry);
       else setHash(record, replace, nextDetailHistoryEntry);
@@ -2960,7 +3009,6 @@
     noResults: root.querySelector("[data-no-results]"),
     activeFilters: root.querySelector("[data-active-filters]"),
     scopePanel: root.querySelector("[data-scope-panel]"),
-    detailPanel: root.querySelector("[data-detail-panel]"),
     filterPanel: root.querySelector("[data-filter-panel]"),
     sortPopover: root.querySelector("[data-sort-popover]"),
   };
@@ -4137,8 +4185,7 @@
     state.selectedSubjectId = record.id;
     state.selectedOccurrence = record.key;
     state.workspaceMode = "detail";
-    root.dataset.detailGesture = "idle";
-    selectors.detailPanel?.setAttribute("data-detail-gesture", "idle");
+    workspace.resetGesture();
     if (writeHistory) {
       if (hadSelection) setDetailHash(record, true, nextDetailHistoryEntry);
       else setDetailHash(record, replace, nextDetailHistoryEntry);
